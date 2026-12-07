@@ -43,8 +43,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             settings = SettingsWindowController(hotkeys: hotkeys, engine: engine, interceptor: interceptor)
         }
 
-        // AppKit restores the previous visibility; every new launch starts visible.
-        statusItem.isVisible = true
+        statusItem.isVisible = false
 
         if let button = statusItem.button {
             button.image = NSImage(
@@ -103,11 +102,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
         statusItem.menu = menu
         refresh()
-    }
-
-    // Show the icon again. Called when the app is reopened while it is already running.
-    func show() {
-        statusItem.isVisible = true
     }
 
     @objc func showSettings() {
@@ -174,7 +168,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refresh()
     }
 
-    // AppKit saves visibility; initialization resets it on the next launch.
     @objc private func hideFromMenuBar() {
         let alert = NSAlert()
         alert.messageText = "Hide strafe from the menu bar?"
@@ -182,8 +175,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             strafe stays running in the background. Swipes and keyboard \
             shortcuts keep working.
 
-            To bring the icon back or to quit, open strafe again from \
-            Applications or Spotlight.
+            To open Settings or quit, open strafe again from Applications or Spotlight.
             """
         alert.addButton(withTitle: "Hide")
         alert.addButton(withTitle: "Cancel")
