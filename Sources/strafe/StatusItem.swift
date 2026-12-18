@@ -21,6 +21,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let hotkeysItem = NSMenuItem(
         title: "Space-switch hotkeys", action: #selector(toggleHotkeys), keyEquivalent: ""
     )
+    private let followItem = NSMenuItem(
+        title: "Follow finger while swiping", action: #selector(toggleFollow), keyEquivalent: ""
+    )
+    private let releaseItem = NSMenuItem(title: "Release speed", action: nil, keyEquivalent: "")
+    private var releaseItems: [NSMenuItem] = []
     private let accessibilityItem = NSMenuItem(
         title: "Accessibility granted: —", action: nil, keyEquivalent: ""
     )
@@ -60,9 +65,18 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         toggleItem.target = self
         accessibilityItem.isEnabled = false
 
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(reloadMotion(_:)), name: Preferences.motionChanged,
+            object: Preferences.domain, suspensionBehavior: .deliverImmediately
+        )
         engine?.setTransitionSpeed(TransitionSpeed.stored)
 
         menu.addItem(toggleItem)
+        followItem.target = self
+        menu.addItem(followItem)
+        // Follow-finger release presets; shown only while that mode is on.
+        releaseItems = addPresetSubmenu(ReleaseSpeed.self, to: releaseItem, action: #selector(selectRelease(_:)))
+        menu.addItem(releaseItem)
         buildSpeedSubmenu(into: menu)
         if hotkeys != nil {
             hotkeysItem.target = self
@@ -105,6 +119,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    @objc private func reloadMotion(_ notification: Notification) {
+        Preferences.store.synchronize()
+        engine?.setTransitionSpeed(TransitionSpeed.stored)
+        settings?.refreshMotion()
+        refresh()
+    }
+
     // Show the icon again. Called when the app is reopened while it is already running.
     func show() {
         statusItem.isVisible = true
@@ -121,19 +142,25 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func buildSpeedSubmenu(into menu: NSMenu) {
         guard engine != nil else { return }
 
-        let submenu = NSMenu()
-        for speed in TransitionSpeed.allCases {
-            let item = NSMenuItem(
-                title: speed.title, action: #selector(selectSpeed(_:)), keyEquivalent: ""
-            )
-            item.target = self
-            item.tag = speed.rawValue
-            submenu.addItem(item)
-            speedItems.append(item)
-        }
-
-        speedItem.submenu = submenu
+        speedItems = addPresetSubmenu(TransitionSpeed.self, to: speedItem, action: #selector(selectSpeed(_:)))
         menu.addItem(speedItem)
+    }
+
+    /// Give `parent` a submenu with one checkable item per preset, tagged with
+    /// the preset's raw value. Returns the items so `refresh` can check one.
+    private func addPresetSubmenu<Preset: StoredPreset>(
+        _: Preset.Type, to parent: NSMenuItem, action: Selector
+    ) -> [NSMenuItem] {
+        let submenu = NSMenu()
+        let items = Preset.allCases.map { preset in
+            let item = NSMenuItem(title: preset.title, action: action, keyEquivalent: "")
+            item.target = self
+            item.tag = preset.rawValue
+            return item
+        }
+        items.forEach(submenu.addItem)
+        parent.submenu = submenu
+        return items
     }
 
     // MARK: - NSMenuDelegate
@@ -155,6 +182,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    /// Pick a follow-finger release preset. Applies from the next swipe.
+    @objc private func selectRelease(_ sender: NSMenuItem) {
+        ReleaseSpeed(rawValue: sender.tag)?.persist()
+        refresh()
+    }
+
     /// Pick a transition speed. Persisted so the choice survives a relaunch.
     @objc private func selectSpeed(_ sender: NSMenuItem) {
         let speed = TransitionSpeed.from(rawValue: sender.tag)
@@ -171,6 +204,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let newValue = !HotkeyManager.enabled
         HotkeyManager.persist(enabled: newValue)
         hotkeys.applyStoredState()
+        refresh()
+    }
+
+    /// Switch between the instant swipe and the finger-tracking swipe that
+    /// only speeds up the release (FollowFinger.swift).
+    @objc private func toggleFollow() {
+        FollowFinger.persist(enabled: !FollowFinger.enabled)
         refresh()
     }
 
@@ -209,5 +249,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         accessibilityItem.title = interceptor.statusDescription
         hotkeysItem.state = HotkeyManager.enabled ? .on : .off
+        followItem.state = FollowFinger.enabled ? .on : .off
+        releaseItem.isHidden = !FollowFinger.enabled
+        let release = ReleaseSpeed.stored
+        releaseItem.title = "Release speed: \(release.title)"
+        for item in releaseItems { item.state = item.tag == release.rawValue ? .on : .off }
     }
 }

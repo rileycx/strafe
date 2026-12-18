@@ -46,17 +46,30 @@ final class SwipeInterceptor: @unchecked Sendable {
     private var swipeFired = false
     private var swipePosted = false
 
+    // Follow-finger mode (SPEC §2.6). Main-run-loop confined.
+    private let releaseSpeed: () -> ReleaseSpeed?
+    private let flickSensitivity: () -> Int
+    private let neighborExists: (_ right: Bool) -> Bool
+    /// The real swipe being followed, or nil in the default (instant) mode.
+    private var followed: FollowedSwipe?
+
     init(engine: SwitchEngine,
          isExposeActive: @escaping () -> Bool = { strafe_is_expose_active() },
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          overlayGrace: TimeInterval = strafe_uses_iohid_payload() ? 0.6 : 0,
          accessibilityGranted: @escaping () -> Bool = { Permissions.isAccessibilityGranted },
+         releaseSpeed: @escaping () -> ReleaseSpeed? = { nil },
+         flickSensitivity: @escaping () -> Int = { FollowFinger.defaultFlickSensitivity },
+         neighborExists: @escaping (_ right: Bool) -> Bool = FollowFinger.liveNeighborExists,
          makeTap: @escaping (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any SwipeEventTap)? = SystemSwipeEventTap.make) {
         self.engine = engine
         self.isExposeActive = isExposeActive
         self.now = now
         self.overlayGrace = overlayGrace
         self.accessibilityGranted = accessibilityGranted
+        self.releaseSpeed = releaseSpeed
+        self.flickSensitivity = flickSensitivity
+        self.neighborExists = neighborExists
         self.makeTap = makeTap
     }
 
@@ -152,6 +165,7 @@ final class SwipeInterceptor: @unchecked Sendable {
         swipeTracking = false
         swipeFired = false
         swipePosted = false
+        followed = nil
     }
 
     /// The Dock can ignore replacement swipes for about 600 ms after the
@@ -235,10 +249,17 @@ final class SwipeInterceptor: @unchecked Sendable {
             // A previous gesture might never have delivered its terminal event.
             resetGesture()
             if shouldUseNativeSwitch() { return passthrough }
+            if let speed = releaseSpeed() {
+                followed = FollowedSwipe(speed: speed, sensitivity: flickSensitivity())
+                return passthrough
+            }
             swipeTracking = true
             return nil  // SUPPRESS the real 'began'
+        }
 
-        } else if phase == strafe_gesture_phase_changed() {
+        if followed != nil { return handleFollowed(phase: phase, event: event) }
+
+        if phase == strafe_gesture_phase_changed() {
             guard swipeTracking else { return passthrough }
             if !swipeFired {
                 let progress = strafe_event_swipe_progress(event)
@@ -277,6 +298,9 @@ final class SwipeInterceptor: @unchecked Sendable {
             if didPost && strafe_uses_iohid_payload() {
                 // The Dock still needs the real terminal event to close its
                 // native gesture state. Remove motion so it cannot switch twice.
+                if let terminal = strafe_copy_without_swipe_motion(event) {
+                    return Unmanaged.passRetained(terminal)
+                }
                 strafe_clear_swipe_motion(event)
                 return passthrough
             }
@@ -291,6 +315,32 @@ final class SwipeInterceptor: @unchecked Sendable {
         } else {
             // Any other phase (mayBegin/none): suppress only while tracking.
             return swipeTracking ? nil : passthrough
+        }
+    }
+
+    /// Follow-finger mode (SPEC §2.6): every event passes through, and only the
+    /// release is replaced, by a copy with a faster velocity.
+    private func handleFollowed(phase: Int64, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let passthrough = Unmanaged.passUnretained(event)
+        let progress = strafe_event_swipe_progress(event)
+        let velocity = strafe_event_swipe_velocity_x(event)
+        switch phase {
+        case strafe_gesture_phase_changed():
+            followed?.track(progress: progress, velocity: velocity, timestamp: event.timestamp)
+            return passthrough
+        case strafe_gesture_phase_ended():
+            defer { followed = nil }
+            guard let release = followed?.releaseVelocity(progress: progress, velocity: velocity,
+                                                          timestamp: event.timestamp, neighborExists: neighborExists),
+                  let replacement = strafe_copy_with_release_velocity(event, release)
+            else { return passthrough }
+            // The event system releases a replacement event, so hand it over at +1.
+            return Unmanaged.passRetained(replacement)
+        case strafe_gesture_phase_cancelled():
+            followed = nil
+            return passthrough
+        default:
+            return passthrough
         }
     }
 

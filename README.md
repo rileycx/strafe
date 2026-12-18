@@ -62,10 +62,10 @@ except the one click macOS reserves for you:
 Set up strafe (https://github.com/rileycx/strafe), a macOS utility that makes
 Space switching instant. Steps:
 
-1. Clone the repo and read SECURITY.md, then skim the source (~1,486 lines,
-   no dependencies) and confirm the claims hold: the event tap mask covers
-   only gesture events, and there is no network, subprocess, or file-write
-   code. Tell me what you found before proceeding.
+1. Clone the repo, read SECURITY.md and check the event masks in Sources/.
+   Verify that the taps exclude key-down and key-up events and that there is
+   no network, subprocess or direct file access. Tell me what you found
+   before proceeding.
 2. Run ./Scripts/bundle.sh and move build/strafe.app to /Applications.
 3. Launch it, then open System Settings > Privacy & Security > Accessibility
    so I can grant it permission. Remove any stale strafe entries first.
@@ -122,9 +122,8 @@ are content-based. Every rebuild looks like a *different* app to macOS, so
 after you update you will have to re-grant Accessibility and delete the stale
 entry from the list.
 
-The app is about 1,486 lines of Swift and C with no third-party dependencies —
-`swift build` finishes in seconds and you can read the whole thing. See
-[SECURITY.md](SECURITY.md).
+The app uses Swift and C with no third-party dependencies. See
+[SECURITY.md](SECURITY.md) for the source audit and verification commands.
 
 
 ## Updating
@@ -164,8 +163,9 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
   whether swipe interception is actually active, and see which version you're running
   and where to get a newer one.
 - **Transition speed** *(Settings › Space transitions, or menu bar › Transition speed)*
-  — applies to both trackpad swipes and keyboard shortcuts. If instant is too
-  abrupt, you can trade some of it back for animation:
+  — applies to keyboard shortcuts, and to trackpad swipes unless Follow finger
+  is on. If instant is too abrupt, you can trade some of it back for animation,
+  or turn on Follow finger (below) to keep the native finger-tracking slide:
 
   | preset | measured | what it is |
   | --- | --- | --- |
@@ -173,9 +173,25 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
   | Quick | ~80 ms | a hint of motion |
   | Smooth | ~110 ms | a visible but short slide |
 
-  Nothing slower is offered. The next step up measures ~170 ms, which is
-  macOS's own animated switch — and that is already what you get with strafe
-  turned off.
+  The table shows measurements on macOS 26.3. On macOS 27 with a known Space
+  count, Quick and Smooth animate the full distance over 30 and 60 ms before
+  release. Total switch time also depends on the Dock. Changes from the menu,
+  Settings, or `strafe speed` apply to the running app.
+
+- **Follow finger while swiping** *(menu bar, Settings › Trackpad gestures, or
+  `strafe follow on|off`)* — an alternative to the instant swipe. Your real
+  swipe passes through, so the Space slides under your fingers and you can drag
+  partway and go back. When you lift your fingers, strafe raises the release
+  velocity to shorten the remaining animation. A short flick still switches.
+  A slow drag switches at halfway and otherwise snaps back. At the first or last Space,
+  macOS's own rubber-band is left alone. Off by default. Transition speed
+  still applies to keyboard shortcuts.
+
+  **Release speed** *(Settings › Trackpad gestures, menu bar, or
+  `strafe release [preset]`)* sets how quickly that slide settles. Choose
+  Gentle, Smooth (the default), Quick, or Instant. **Flick sensitivity** in
+  Settings ranges from 50% to 300%. Increase it to switch with lighter
+  flicks. It starts at 100% and leaves the halfway point unchanged.
 
 - **Hide from menu bar** *(menu bar › Hide from menu bar)* — hide the strafe
   icon from the menu bar. The app keeps running: swipes and shortcuts still work.
@@ -185,10 +201,12 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
 
   ```
   strafe switch left|right   # switch once and exit
-  strafe settings           # open settings for the running app, or start it
+  strafe settings            # open settings for the running app, or start it
   strafe status              # print accessibility / tap status
   strafe speed [preset]      # show or set transition speed
   strafe hotkeys [on|off]    # show or set Space-switch hotkeys
+  strafe follow [on|off]     # show or set finger-tracking swipes
+  strafe release [preset]    # show or set the follow-finger release speed
   strafe                     # start the menu-bar app
   ```
 
@@ -201,10 +219,10 @@ swipe and replace it with the instant one.
 The tap sees only trackpad gesture and dock-control events. It does **not** see
 keystrokes: the event mask excludes key events entirely. The settings recorder
 receives key combinations only in strafe's focused window while recording.
-strafe has no network, telemetry, direct file access, or subprocess code. It saves your transition
-speed and hotkey preferences; AppKit also saves menu-bar icon visibility, which strafe resets
-on launch. See [SECURITY.md](SECURITY.md) for the exact file and line
-pointers.
+strafe has no network, telemetry, direct file access, or subprocess code.
+It saves transition, hotkey, and follow-finger preferences. AppKit saves
+menu-bar icon visibility, which strafe resets on launch. See
+[SECURITY.md](SECURITY.md) for details.
 
 To revoke: **System Settings › Privacy & Security › Accessibility**, and toggle
 strafe off (or remove it from the list).
@@ -227,8 +245,13 @@ strafe posts a synthetic one with an artificially near-zero *progress* and a
 very high *velocity*. The high velocity makes the WindowServer treat the gesture
 as a flick and skip the slide animation, jumping instantly to the neighboring
 Space. At the same time an active event tap suppresses your real swipe so the OS
-never runs its own animated version. For the field-by-field derivation, read
-[docs/SPEC.md](docs/SPEC.md).
+never runs its own animated version.
+
+With **Follow finger while swiping** on, macOS animates the swipe under your
+fingers. strafe replaces the release with a copy carrying a faster velocity
+toward the Space the slide should settle on. On macOS 27 that velocity lives in the event's
+embedded IOHID payload, so strafe rewrites it there. For the field-by-field
+derivation of both modes, read [docs/SPEC.md](docs/SPEC.md).
 
 ## Requirements
 
@@ -243,6 +266,12 @@ gestures, and the Dock reads a synthetic gesture's direction in the Natural
 scrolling orientation. This build handles both at runtime (it checks the
 Natural scrolling setting each time it posts), retaining the existing gesture
 format on earlier macOS versions.
+
+If all transition speeds look identical on v0.1.2, rebuild from `main`. That
+release could mistake a visible Dock for Mission Control and let macOS handle
+every swipe. Check **Swipe interception is active** and turn off **Follow
+finger while swiping** when comparing speeds. With that option on, the
+trackpad uses **Release speed** instead.
 
 If switches run backwards or get stuck at a desktop edge on v0.1.2, rebuild
 from `main`. The current source handles both Natural scrolling settings and
@@ -263,6 +292,10 @@ The timings above were measured on macOS 26.3; they are not macOS 27 benchmarks.
 
 Thanks to these contributors:
 
+- [Lewis Wood (@lewisdoesstuff)](https://github.com/lewisdoesstuff) for
+  follow-finger swipes and release speed in [#18](https://github.com/rileycx/strafe/pull/18).
+- [@B3rK-3](https://github.com/B3rK-3) for flick sensitivity, drag handling
+  and paced transitions adapted from [#19](https://github.com/rileycx/strafe/pull/19).
 - [@lenard-d](https://github.com/lenard-d) for the Dock and Mission Control
   fixes, app icon, Settings shortcuts, and launch behavior in
   [#23](https://github.com/rileycx/strafe/pull/23),

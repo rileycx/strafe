@@ -134,6 +134,15 @@ typedef CF_ENUM(uint16_t, CGGestureMotion) {            // written into field 12
 > therefore a ramp duration, not a velocity
 > (`Sources/strafe/TransitionSpeed.swift`).
 
+On macOS 27 with a known display topology, strafe uses the full-travel
+approach from [#19](https://github.com/rileycx/strafe/pull/19). Quick and
+Smooth post eight changes over 30 and 60 ms with monotonic deadlines.
+Progress follows `t²(3 − 2t)` to ±`n / (n − 1)` for `n` Spaces, with zero
+release velocity. The real terminal event has its progress and velocity
+cleared in the CGEvent fields and, when recognized, the embedded IOHID
+payload. On earlier systems or without a valid count, the measured 0.35
+ramp and 130 release velocity remain. Instant uses its original flick.
+
 ### 1.5 The exact synthesis: one event builder, three-phase sequence
 Each phase is one `CGEventCreate(NULL)` event with all seven fields set, posted to
 **`kCGSessionEventTap`** via `CGEventPost`:
@@ -355,6 +364,41 @@ overlay, there is no grace period. Prediction expiry (§2.4) still applies.
 
 In the upstream reference, detection is gated by `iss_set_overlay_detection_enabled(bool)` (default ON, see §5).
 In `began`, if `iss_is_expose_active()` the real gesture is passed through untouched.
+
+### 2.6 Follow-finger mode (strafe addition, not in ISS)
+An opt-in alternative to §2.3 (`FollowFinger.swift`, `SwipeInterceptor.handleFollowed`).
+Nothing is suppressed: the real `began`/`changed` stream drives the Dock's native,
+finger-tracking slide, so a swipe can be dragged partway and back. Only the real
+`ended` is replaced, by a copy whose release velocity points at the Space the slide
+should settle on, with a magnitude from the **Release speed** preset. The Dock's
+settle animation after release is what queues input after a native swipe, and a
+faster release shortens it.
+
+- **Settle direction** (`FollowFinger.settleDirection`): a release with |velocity|
+  ≥ 0.5 settles the way it was moving (a flick, including a flick back); a slower
+  one switches when |progress| ≥ 0.5 and otherwise snaps back. Measured on real
+  swipes (macOS 27.0): flick releases carry |velocity| ≈ 2–8, a held finger ≈ 0–0.3.
+  The threshold scales inversely with flick sensitivity (50–300%, default 100%).
+  Zero release values fall back to the latest change. Returning to the origin,
+  holding for more than 120 ms or reversing direction prevents a stale forward
+  velocity from triggering a switch.
+- **Edges:** a release that would settle on a Space that does not exist is left
+  untouched, so the Dock runs its own rubber-band.
+- **Release velocity:** real releases are ≈ 2–8. The presets (10 / 20 / 40) stay
+  below the ~80 cliff where a flick stops animating (§1.4); 2000 jumps outright.
+- **macOS 27 payload:** the Dock reads a real event's velocity from its embedded
+  IOHID payload (field 4205), not from field 129. Rewriting field 129 alone was
+  measured to have no effect. `strafe_copy_with_release_velocity` therefore copies
+  the event and has `strafe_create_event_with_payload_motion` (`IOHIDPayload.c`)
+  find and validate the existing payload record and replace (or add) its velocity
+  child. Like posted events (`strafe_posted_sign_reversed`), the
+  payload carries direction in the Natural-scrolling orientation: with Natural
+  scrolling on, every measured real payload had the opposite sign to fields
+  124/129. Before macOS 27 there is no payload and field 129 is what the Dock reads.
+- **Rejected alternative:** suppressing the real `ended` and posting a synthetic one
+  leaves the Dock's native gesture open. In testing about one later swipe in four
+  was then cancelled (phase 8) and stopped between Spaces; with the real `ended`
+  passed through, cancels were back to the trackpad's normal rate.
 
 ---
 

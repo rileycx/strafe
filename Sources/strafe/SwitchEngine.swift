@@ -82,7 +82,7 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
 
     /// Serial queue for the ramped (animated) transition speeds.
     ///
-    /// A ramp is a sequence of posts spread over 30–120 ms, and `switchSpace` is
+    /// A ramp is a sequence of posts spread over 30–60 ms, and `switchSpace` is
     /// called from the event-tap callback, which runs on the **main run loop** —
     /// sleeping there would stall the tap and every other main-thread client for
     /// the length of the animation. So ramps are posted off-thread.
@@ -93,6 +93,8 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
     private let rampQueue = DispatchQueue(
         label: "com.rileycx.strafe.ramp", qos: .userInteractive
     )
+
+    private let pendingRamps = DispatchGroup()
 
     init(velocity: Double = GestureSwitchEngine.instantVelocity,
          spaceInfo: @escaping @Sendable () -> StrafeInfo? = {
@@ -141,35 +143,17 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
     /// `CGEventCreate`, while a ramp is handed to `rampQueue` and returns true
     /// immediately. Either way the caller's optimistic prediction update is
     /// correct, because that models where we are going, not where we are.
-    private func post(_ direction: SwitchDirection, speed: TransitionSpeed) -> Bool {
+    private func post(_ direction: SwitchDirection, speed: TransitionSpeed, spaceCount: UInt32?) -> Bool {
         if let postOverride { return postOverride(direction, speed) }
-        guard let rampMs = speed.rampMilliseconds else {
-            return strafe_post_switch_gesture(direction.cDirection, velocity)
-        }
-
-        let sign: Double = direction == .right ? 1.0 : -1.0
-        let steps = TransitionSpeed.rampSteps
-        let peak = TransitionSpeed.rampPeakProgress
-        let endVelocity = TransitionSpeed.rampEndVelocity
-        let perStep = UInt32((rampMs / Double(steps)) * 1000.0)   // µs
-
-        rampQueue.async {
-            // began: at rest. The motion in the `changed` stream below is what
-            // makes the WindowServer animate instead of jumping.
-            _ = strafe_post_dock_swipe_phase(strafe_gesture_phase_began(), 0.0, 0.0)
-            for step in 1...steps {
-                let frac = Double(step) / Double(steps)
-                _ = strafe_post_dock_swipe_phase(
-                    strafe_gesture_phase_changed(),
-                    sign * peak * frac,
-                    sign * endVelocity * frac
-                )
-                if perStep > 0 { usleep(perStep) }
+        if let ramp = TransitionRamp(speed: speed, direction: direction, spaceCount: spaceCount) {
+            rampQueue.async(group: pendingRamps) { ramp.play() }
+        } else if pendingRamps.wait(timeout: .now()) == .timedOut {
+            // Switching to Instant during a ramp must not split another swipe.
+            rampQueue.async(group: pendingRamps) { [velocity] in
+                _ = strafe_post_switch_gesture(direction.cDirection, velocity)
             }
-            // ended: a moderate velocity commits the switch with its animation.
-            _ = strafe_post_dock_swipe_phase(
-                strafe_gesture_phase_ended(), sign * peak, sign * endVelocity
-            )
+        } else {
+            return strafe_post_switch_gesture(direction.cDirection, velocity)
         }
         return true
     }
@@ -197,7 +181,7 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
             let shape = speed
             lock.unlock()
 
-            guard post(direction, speed: shape) else {
+            guard post(direction, speed: shape, spaceCount: info.spaceCount) else {
                 throw SwitchEngineError.postFailed
             }
 
@@ -206,7 +190,7 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
             predictions[displayID] = Prediction(index: target, postedAt: now())
             lock.unlock()
         } else {
-            guard post(direction, speed: transitionSpeed) else {
+            guard post(direction, speed: transitionSpeed, spaceCount: nil) else {
                 throw SwitchEngineError.postFailed
             }
         }
