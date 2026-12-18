@@ -27,10 +27,6 @@ if args.isEmpty || args == ["settings"] {
 // MARK: - CLI mode
 
 func runCLI(_ args: [String], engine: GestureSwitchEngine) -> Int32 {
-    if args.count > 2 {
-        FileHandle.standardError.write(Data("Too many arguments. Run strafe help for usage.\n".utf8))
-        return 2
-    }
     let argument = args.dropFirst().first
     switch args.first {
     case "switch":

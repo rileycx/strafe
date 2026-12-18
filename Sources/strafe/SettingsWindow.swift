@@ -49,7 +49,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.hotkeys = hotkeys
         self.engine = engine
         self.interceptor = interceptor
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 660),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 576),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "strafe Settings"
         window.isReleasedWhenClosed = false
@@ -184,7 +184,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         stack.addArrangedSubview(swipeStatus)
         swipeStatus.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -24).isActive = true
-        window?.setContentSize(NSSize(width: 550, height: 660))
+        window?.setContentSize(NSSize(width: 550, height: 576))
     }
 
     private func refresh() {

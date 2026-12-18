@@ -134,6 +134,15 @@ typedef CF_ENUM(uint16_t, CGGestureMotion) {            // written into field 12
 > therefore a ramp duration, not a velocity
 > (`Sources/strafe/TransitionSpeed.swift`).
 
+On macOS 27 with a known display topology, strafe uses the full-travel
+approach from [#19](https://github.com/rileycx/strafe/pull/19). Quick and
+Smooth post eight changes over 30 and 60 ms with monotonic deadlines.
+Progress follows `t²(3 − 2t)` to ±`n / (n − 1)` for `n` Spaces, with zero
+release velocity. The real terminal event has its progress and velocity
+cleared in the CGEvent fields and, when recognized, the embedded IOHID
+payload. On earlier systems or without a valid count, the measured 0.35
+ramp and 130 release velocity remain. Instant uses its original flick.
+
 ### 1.5 The exact synthesis: one event builder, three-phase sequence
 Each phase is one `CGEventCreate(NULL)` event with all seven fields set, posted to
 **`kCGSessionEventTap`** via `CGEventPost`:
@@ -369,8 +378,10 @@ faster release shortens it.
   ≥ 0.5 settles the way it was moving (a flick, including a flick back); a slower
   one switches when |progress| ≥ 0.5 and otherwise snaps back. Measured on real
   swipes (macOS 27.0): flick releases carry |velocity| ≈ 2–8, a held finger ≈ 0–0.3.
-  If the `ended` itself reports zero progress or velocity, the last `changed` values
-  are used.
+  The threshold scales inversely with flick sensitivity (50–300%, default 100%).
+  Zero release values fall back to the latest change. Returning to the origin,
+  holding for more than 120 ms or reversing direction prevents a stale forward
+  velocity from triggering a switch.
 - **Edges:** a release that would settle on a Space that does not exist is left
   untouched, so the Dock runs its own rubber-band.
 - **Release velocity:** real releases are ≈ 2–8. The presets (10 / 20 / 40) stay

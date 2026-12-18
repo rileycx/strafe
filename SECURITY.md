@@ -2,13 +2,9 @@
 
 strafe holds macOS Accessibility permission and installs a system-wide event
 tap. That is a lot of trust to ask for, so this document states exactly what
-strafe can and cannot do, and how to verify every claim yourself. Every claim
-below points at a file and line you can read or a command you can run.
-
-The whole program is about **2,870 lines** of Swift + C
-(`cat Sources/strafe/*.swift Sources/CStrafe/*.[ch] Sources/CStrafe/include/*.h | wc -l`).
-You can build it from source in about 30 seconds (`swift build`) and audit it
-in an afternoon.
+strafe can and cannot do, and how to verify each claim. The references use
+function names so they stay searchable when code moves. Count the Swift and C source
+with `wc -l Sources/strafe/*.swift Sources/CStrafe/*.[ch] Sources/CStrafe/include/*.h`.
 
 **Build the executable from source.** The two files in `Resources/` are icon
 assets. Check the catalog with `xcrun assetutil --info Resources/Assets.car`
@@ -30,7 +26,7 @@ do so. The tap's event mask is defined in exactly one place, and it covers
 **only gesture and dock-control events** — not keystrokes.
 
 - **Tap mask definition:** `Sources/CStrafe/CStrafe.c`, function
-  `strafe_tap_event_mask()` (line 383):
+  `strafe_tap_event_mask()`:
 
   ```c
   uint64_t strafe_tap_event_mask(void) {
@@ -44,7 +40,7 @@ do so. The tap's event mask is defined in exactly one place, and it covers
 
 - **Why keys are excluded — determination comment:** immediately above that
   function in `Sources/CStrafe/CStrafe.c` (the `KEY-EVENTS-IN-MASK
-  DETERMINATION` block, lines 361–382) documents that an earlier revision
+  DETERMINATION` block) documents that an earlier revision
   masked key events, that they were never acted on, and that they were
   removed. The tap now wakes only on real space-swipe gestures.
 
@@ -62,7 +58,7 @@ do so. The tap's event mask is defined in exactly one place, and it covers
 
 **The system-wide gesture tap cannot observe what you type.**
 A key event fails the `cgsType == dockControl || cgsType == gesture` guard
-(`SwipeInterceptor.handle`, line 191) and is passed straight through, but in
+(`SwipeInterceptor.handle`) and is passed straight through, but in
 practice a key event is never even delivered to the callback because it is not
 in the tap's mask. The settings shortcut recorder receives key events only
 while recording in strafe's own focused window. It saves the chosen key code
@@ -72,7 +68,7 @@ monitor or additional event tap.
 ### Exactly what event data strafe touches
 
 For the gesture events it does see, strafe reads a small fixed set of fields via
-the wrappers in `Sources/CStrafe/CStrafe.c` (lines 284–305):
+the wrappers in `Sources/CStrafe/CStrafe.c`:
 
 - CGS event type (field 55) — `strafe_event_cgs_type`
 - IOHID gesture type (field 110) — `strafe_event_hid_type`
@@ -92,29 +88,32 @@ events in memory to attach the raw IOHID payload required by the Dock (field
 strafe constructs, not recorded trackpad data. This code is adapted from
 joshuarli/iss (0BSD; see LICENSE). It adds no permissions, input event types,
 network access, or file access. The real swipe's terminal event is passed
-through with its motion cleared after a replacement switch so the Dock can
-finish its gesture state. At the first or last Space, strafe suppresses the
+through after a replacement switch so the Dock can finish its gesture state.
+strafe clears the terminal motion in both the gesture fields and a validated
+copy of the embedded payload. If it cannot find the payload it clears the
+gesture fields alone. At the first or last Space, strafe suppresses the
 entire blocked swipe, including its terminal event, to prevent a bounce-back.
 
-With **Follow finger while swiping** on (off by default), strafe suppresses
-nothing: every event of the real swipe passes through, and only its terminal
-`ended` event is replaced by a copy with a different release velocity
+With **Follow finger while swiping** on (off by default), strafe passes through
+the real swipe and replaces only its terminal `ended` event with a copy
+carrying a different release velocity
 (`strafe_copy_with_release_velocity`, `Sources/CStrafe/CStrafe.c`). On
 macOS 27 and later that copy is made by serializing the real event in memory,
 locating its existing IOHID payload (field 4205), and rewriting the velocity in
 it (`strafe_create_event_with_payload_motion`,
-`Sources/CStrafe/IOHIDPayload.c`). The payload is validated, edited, and discarded within that one call; it
-is never stored or transmitted, and nothing else in it is read or changed. To
-choose the direction, strafe uses the same progress and velocity fields listed
-above, plus the current Space count and index from the topology query below.
+`Sources/CStrafe/IOHIDPayload.c`). The serialized copy stays in memory for
+that call. The parser checks event sizes, types and counts before editing a
+velocity record or adding a missing one. To choose the direction, strafe uses
+the progress and velocity fields above, the time of the most recent motion in
+the current gesture and the current Space count and index. The timing and
+motion samples are discarded when the gesture ends or is cancelled.
 
 Beyond the swipe event itself, strafe also calls `CGWindowListCopyWindowInfo`
 (reading window owner names and layer numbers, to detect whether Exposé/Mission
 Control is open so it can pass real swipes through — `strafe_is_expose_active`,
-`Sources/CStrafe/CStrafe.c` line 389) and reads the current cursor location to
-pick which display to switch on (`copy_cursor_display_identifier`, same file
-line 175). Neither the window list nor the cursor position is stored or
-transmitted; both are read, used for that one decision, and discarded.
+`Sources/CStrafe/CStrafe.c`) and reads the current cursor location to
+pick which display to switch on (`copy_cursor_display_identifier`, same file).
+strafe discards the window list and the cursor position after that decision.
 
 On macOS 27 and later, strafe also reads one system preference when it posts a
 switch: `com.apple.swipescrolldirection` (the **Natural scrolling** checkbox),
@@ -147,14 +146,12 @@ Each of these is verifiable with a single grep over `Sources/`.
 
 - **No third-party dependencies.** `Package.swift` declares no `dependencies`
   and no `.package(...)` entries — only Apple system frameworks
-  (`ApplicationServices`, `CoreFoundation`, `CoreGraphics`, `IOKit`). Read the
-  40-line `Package.swift` in full.
+  (`ApplicationServices`, `CoreFoundation`, `CoreGraphics`, `IOKit`).
 
 - **No analytics or telemetry.** strafe writes only to the process's own
   `stderr` (`grep -rn FileHandle.standardError Sources/`) and `stdout` (the
-  `strafe status` CLI readout in `Permissions.printStatus`, `Sources/strafe/Permissions.swift`
-  line 28) — never to a network socket, a file, or an analytics sink. Nothing
-  batches, serializes, or transmits usage.
+  CLI readout in `Permissions.printStatus` and `main.swift`). Nothing batches,
+  serializes, or transmits usage.
 
 - **No auto-update, and no update check.** strafe never downloads or executes
   anything. There is no updater, no Sparkle, no download URL, and nothing that
@@ -165,7 +162,7 @@ Each of these is verifiable with a single grep over `Sources/`.
 
 - **No dynamic loading.** strafe does not `dlopen`/`dlsym` anything. The private
   CGS symbols it uses are weak-imported at link time and guarded by an address
-  check (`strafe_cgs_available`, `CStrafe.c` line 61):
+  check (`strafe_cgs_available`, `CStrafe.c`):
 
   ```
   grep -rniE 'dlopen|dlsym' Sources/    # zero hits
@@ -185,10 +182,10 @@ Each of these is verifiable with a single grep over `Sources/`.
   caches. Its `UserDefaults` values include `transitionSpeed` (the selected
   transition preset), `spaceHotkeysEnabled` (the keyboard-shortcut toggle),
   `spaceShortcut.left` / `spaceShortcut.right` (a key code and modifier flags,
-  or a cleared shortcut), and `followFinger` / `releaseSpeed` (the follow-finger
-  toggle and its preset). See `TransitionSpeed.swift`, `HotkeyManager.swift`,
-  `KeyboardShortcut.swift`, and `FollowFinger.swift`; the presets are read and
-  written by `StoredPreset` in `Preferences.swift`. These never widen the gesture tap's mask.
+  or a cleared shortcut), and `followFinger`, `releaseSpeed` and
+  `flickSensitivity` (the follow-finger settings). See `TransitionSpeed.swift`, `HotkeyManager.swift`,
+  `KeyboardShortcut.swift`, and `FollowFinger.swift`. The `StoredPreset` protocol
+  in `Preferences.swift` handles preset storage. The gesture tap mask is fixed.
   Keyboard shortcuts use Carbon `RegisterEventHotKey`, a separate mechanism
   that delivers only registered shortcut activations.
 
@@ -212,6 +209,10 @@ Each of these is verifiable with a single grep over `Sources/`.
   commands or settings from notification data. This adds no network access or
   permissions.
 
+  Changing a motion preset or the follow-finger toggle sends a separate
+  payload-free notification. The app reloads these values from the same
+  preferences domain and refreshes its controls.
+
   `strafe settings` sends a separate payload-free local notification to open
   the resident app's settings window. It cannot change settings or permissions.
 
@@ -228,11 +229,9 @@ macOS only allows a process to create an **active** session-level event tap
 Accessibility. strafe's whole mechanism is to intercept your real 3-finger
 space swipe, suppress the slow animated version, and post a faster synthetic
 dock swipe in its place — that requires an active tap, which requires
-Accessibility. (How much faster is the **Transition speed** setting; at every
-preset it is the same event family, posted to the same tap, and it changes
-nothing about what strafe can see. **Follow finger while swiping** uses the
-same active tap to replace the real swipe's release event with a faster copy;
-it widens neither the mask nor what strafe reads.) See `Sources/strafe/Permissions.swift` for
+Accessibility. Every transition preset uses the same gesture tap. **Follow
+finger while swiping** uses that tap to replace the real swipe's release
+event with a faster copy. See `Sources/strafe/Permissions.swift` for
 the trust check (`AXIsProcessTrusted` / `AXIsProcessTrustedWithOptions`), which
 is the only permission strafe requests.
 
@@ -250,7 +249,7 @@ git clone https://github.com/rileycx/strafe strafe && cd strafe
 swift build
 
 # 2. Count the codebase yourself.
-wc -l Sources/strafe/*.swift Sources/CStrafe/CStrafe.c Sources/CStrafe/include/CStrafe.h
+wc -l Sources/strafe/*.swift Sources/CStrafe/*.[ch] Sources/CStrafe/include/*.h
 
 # 3. Confirm zero network / dynamic-loading / subprocess code.
 grep -rniE 'URLSession|NSURL|Network|CFSocket|socket|curl|http://|https://|dlopen|dlsym' Sources/
@@ -259,7 +258,7 @@ grep -rniE 'Process\(\)|tccutil|/usr/bin|/bin/' Sources/
 # 4. Confirm the tap mask excludes keystrokes, and that there is only one mask.
 grep -rn 'strafe_tap_event_mask' Sources/
 
-# 5. Confirm the one stored setting.
+# 5. Inspect settings storage.
 grep -rn 'Preferences.store' Sources/
 ```
 
