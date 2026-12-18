@@ -281,6 +281,10 @@ final class SwipeInterceptor: @unchecked Sendable {
             return nil  // SUPPRESS
 
         } else if phase == strafe_gesture_phase_cancelled() {
+            // A cancel for a gesture strafe never took over (an overlay swipe,
+            // say) belongs to the Dock: swallowing it leaves the Dock's gesture
+            // open, stuck between Spaces and holding input.
+            guard swipeTracking else { return passthrough }
             swipeTracking = false
             swipeFired = false
             swipePosted = false

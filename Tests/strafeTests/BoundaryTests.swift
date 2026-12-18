@@ -7,7 +7,7 @@ final class BoundaryTests: XCTestCase {
     func testOverlaySwipePassesThroughWithoutSwitching() {
         let engine = RecordingEngine()
         let interceptor = SwipeInterceptor(engine: engine, isExposeActive: { true }, releaseSpeed: { nil })
-        for phase: Int64 in [1, 2, 4] {
+        for phase: Int64 in [1, 2, 4, 8] {
             let sample = event(phase)
             let result = interceptor.handle(type: CGEventType(rawValue: 30)!, event: sample)
             XCTAssertTrue(result?.takeUnretainedValue() === sample)

@@ -52,7 +52,7 @@ final class FollowFingerTests: XCTestCase {
         var overlay = true
         let interceptor = SwipeInterceptor(engine: FollowRecordingEngine(), isExposeActive: { overlay },
                                            releaseSpeed: { .smooth }, neighborExists: { _ in true })
-        for phase: Int64 in [1, 2, 4] {
+        for phase: Int64 in [1, 2, 4, 8] {
             let sample = event(phase, progress: 0.7, velocity: 3)
             XCTAssertTrue(handle(sample, interceptor) === sample)
         }
