@@ -55,14 +55,29 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
     /// keep a (shortened) animation.
     static let instantVelocity: Double = 2000.0
 
+    /// How long an unconfirmed prediction stays valid. A switch the Dock
+    /// accepts is confirmed by `activeSpaceDidChangeNotification` within about
+    /// 50 ms, which calls `resetPredictions()`. The Dock ignores switches for
+    /// about 1 s after Mission Control closes (measured on macOS 27.2.1), and
+    /// then no confirmation comes. Without expiry the prediction would run to
+    /// the edge and block every later switch in that direction (#21).
+    static let predictionLifetime: TimeInterval = 1.0
+
+    private struct Prediction {
+        let index: UInt32
+        let postedAt: TimeInterval
+    }
+
     private let velocity: Double
     private let spaceInfo: @Sendable () -> StrafeInfo?
+    private let now: @Sendable () -> TimeInterval
+    private let postOverride: (@Sendable (SwitchDirection, TransitionSpeed) -> Bool)?
 
     /// Per-display predicted current-space index, keyed by display UUID
     /// (SPEC §2.4). Avoids rebounding off the laggy live active-space query.
     /// Also guards `speed`.
     private let lock = NSLock()
-    private var predictions: [String: UInt32] = [:]
+    private var predictions: [String: Prediction] = [:]
     private var speed: TransitionSpeed = .default
 
     /// Serial queue for the ramped (animated) transition speeds.
@@ -83,9 +98,13 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
          spaceInfo: @escaping @Sendable () -> StrafeInfo? = {
              var info = StrafeInfo()
              return strafe_get_space_info(&info) ? info : nil
-         }) {
+         },
+         now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         post: (@Sendable (SwitchDirection, TransitionSpeed) -> Bool)? = nil) {
         self.velocity = velocity
         self.spaceInfo = spaceInfo
+        self.now = now
+        self.postOverride = post
     }
 
     /// Whether the private CGS topology symbols resolved (SPEC §1.1, §6).
@@ -123,6 +142,7 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
     /// immediately. Either way the caller's optimistic prediction update is
     /// correct, because that models where we are going, not where we are.
     private func post(_ direction: SwitchDirection, speed: TransitionSpeed) -> Bool {
+        if let postOverride { return postOverride(direction, speed) }
         guard let rampMs = speed.rampMilliseconds else {
             return strafe_post_switch_gesture(direction.cDirection, velocity)
         }
@@ -164,7 +184,7 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
             }
 
             lock.lock()
-            let current = predictions[displayID] ?? info.currentIndex
+            let current = livePrediction(for: displayID) ?? info.currentIndex
 
             // Bounds guard (SPEC §2.4): never swipe past the first/last space.
             if direction == .left {
@@ -183,13 +203,24 @@ final class GestureSwitchEngine: SwitchEngine, @unchecked Sendable {
 
             // Advance the optimistic prediction only after a successful post.
             lock.lock()
-            predictions[displayID] = target
+            predictions[displayID] = Prediction(index: target, postedAt: now())
             lock.unlock()
         } else {
             guard post(direction, speed: transitionSpeed) else {
                 throw SwitchEngineError.postFailed
             }
         }
+    }
+
+    /// The predicted index for a display, or nil once it is older than
+    /// `predictionLifetime`. Caller must hold `lock`.
+    private func livePrediction(for displayID: String) -> UInt32? {
+        guard let prediction = predictions[displayID] else { return nil }
+        guard now() - prediction.postedAt <= Self.predictionLifetime else {
+            predictions[displayID] = nil
+            return nil
+        }
+        return prediction.index
     }
 
     /// Reset all predictions to live CGS data. Call on

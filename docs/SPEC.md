@@ -325,6 +325,10 @@ elastically drag/rebound the Space. Two mechanisms:
    change, via `iss_reset_predictions()` called from Swift on
    `NSWorkspace.activeSpaceDidChangeNotification` (see §5). This keeps rapid
    repeated swipes from either overshooting bounds or snapping back.
+   strafe also expires a prediction 1 s after its post when no Space change
+   confirms it. On macOS 27 the Dock ignores switches for about 1 s after Mission
+   Control closes; without expiry, ignored posts would push the prediction to a
+   false edge and block later switches in that direction.
 - **Bounds guard** prevents swiping past the first/last space (which is where visible
   rubber-band/rebound would otherwise occur):
   ```c
