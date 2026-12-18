@@ -166,17 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.start()
 
         statusItem = StatusItemController(interceptor: interceptor, engine: engine, hotkeys: hotkeys)
-        let appMenu = NSMenu()
-        let rootItem = NSMenuItem()
-        let submenu = NSMenu()
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(StatusItemController.showSettings), keyEquivalent: ",")
-        settingsItem.target = statusItem
-        submenu.addItem(settingsItem)
-        submenu.addItem(.separator())
-        submenu.addItem(NSMenuItem(title: "Quit strafe", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        rootItem.submenu = submenu
-        appMenu.addItem(rootItem)
-        NSApp.mainMenu = appMenu
+        NSApp.mainMenu = AppMenu.make(settingsTarget: statusItem)
         settingsObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.rileycx.strafe.showSettings"), object: Preferences.domain, queue: .main
         ) { [weak self] _ in
