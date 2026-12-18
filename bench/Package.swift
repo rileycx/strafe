@@ -1,26 +1,22 @@
 // swift-tools-version: 6.3
 import PackageDescription
 
-// Standalone measurement/video tool. Kept OUT of the main strafe package on
-// purpose: strafe advertises a ~1,080-line auditable surface (see SECURITY.md),
-// and none of this benchmark harness ships in the app. bench depends on the
-// main package purely to reuse the CStrafe synthesis code path, so the numbers
-// exercise the exact same `strafe_post_switch_gesture` the app calls.
+// Standalone measurement tool. This harness stays out of the app and
+// measures the same CStrafe gesture synthesis the app uses.
 let package = Package(
     name: "bench",
     platforms: [
         .macOS(.v15)
     ],
     dependencies: [
-        .package(path: "..")
+        // Give the local package a stable name even when the checkout is renamed.
+        .package(name: "strafe", path: "..")
     ],
     targets: [
         .executableTarget(
             name: "bench",
             dependencies: [
-                // The path dependency's identity is the directory name
-                // (snapspace), not the package's declared `name` ("strafe").
-                .product(name: "CStrafe", package: "snapspace")
+                .product(name: "CStrafe", package: "strafe")
             ],
             path: "Sources/bench",
             swiftSettings: [

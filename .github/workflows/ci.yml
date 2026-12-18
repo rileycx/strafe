@@ -21,7 +21,10 @@ jobs:
       - name: Build (strict concurrency, warnings as errors)
         run: swift build -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
 
-      - name: Test gesture payload serialization (no input events posted)
+      - name: Build the standalone benchmark (no input events posted)
+        run: swift build --package-path bench -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
+
+      - name: Test gesture payloads and system shortcut mappings with stubs
         run: bash Tests/run.sh
 
       - name: Test Space boundaries and gesture completion
