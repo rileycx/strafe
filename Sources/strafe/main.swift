@@ -157,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let openedInteractively = AppMenu.opensSettings(
+            for: NSAppleEventManager.shared().currentAppleEvent, hidden: NSApp.isHidden
+        )
+
         // Prompt for accessibility up front so the tap can be created.
         Permissions.checkAccessibility(prompt: true)
 
@@ -166,17 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.start()
 
         statusItem = StatusItemController(interceptor: interceptor, engine: engine, hotkeys: hotkeys)
-        let appMenu = NSMenu()
-        let rootItem = NSMenuItem()
-        let submenu = NSMenu()
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(StatusItemController.showSettings), keyEquivalent: ",")
-        settingsItem.target = statusItem
-        submenu.addItem(settingsItem)
-        submenu.addItem(.separator())
-        submenu.addItem(NSMenuItem(title: "Quit strafe", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        rootItem.submenu = submenu
-        appMenu.addItem(rootItem)
-        NSApp.mainMenu = appMenu
+        NSApp.mainMenu = AppMenu.make(settingsTarget: statusItem)
         settingsObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.rileycx.strafe.showSettings"), object: Preferences.domain, queue: .main
         ) { [weak self] _ in
@@ -195,12 +189,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         interceptor.start()
-        if openSettingsOnLaunch { statusItem.showSettings() }
+        if openSettingsOnLaunch || openedInteractively { statusItem.showSettings() }
     }
 
-    // Sent when the app is opened while already running. This how you unhide the menubar icon.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Reopening is also how users restore a hidden menu bar item.
         statusItem?.show()
+        statusItem?.showSettings()
         return false
     }
 
