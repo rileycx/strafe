@@ -337,6 +337,9 @@ While overlays are up, real swipes should pass through. ISS detects them by scan
 `CGWindowListCopyWindowInfo` for Dock-owned windows at **layer 18** and **layer 20**:
 - App Exposé: `layer18Count > 0 && layer20Count > 0 && layer20Count <= layer18Count`.
 - Mission Control: `layer18Count > 0 && layer20Count > layer18Count`.
+- strafe on macOS 27: Mission Control shows only one display-sized Dock window at
+  layer 20. The visible Dock bar is the same window, so strafe also requires at least
+  one on-screen `WindowManager` window (Spaces bar, thumbnails or backdrop).
 Detection is gated by `iss_set_overlay_detection_enabled(bool)` (default ON, see §5);
 in `began`, if `iss_is_expose_active()` the real gesture is passed through untouched.
 

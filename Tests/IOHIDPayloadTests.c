@@ -17,13 +17,15 @@ CFArrayRef CGWindowListCopyWindowInfo(CGWindowListOption options, CGWindowID rel
     return overlayWindows ? (CFArrayRef)CFRetain(overlayWindows) : NULL;
 }
 
-static void check_overlay(CFStringRef owner, const int *layers, size_t count, bool expected) {
+typedef struct { CFStringRef owner; int layer; } TestWindow;
+
+static void check_windows(const TestWindow *items, size_t count, bool expected) {
     CFMutableArrayRef windows = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
     assert(windows);
     for (size_t i = 0; i < count; i++) {
-        CFNumberRef layer = CFNumberCreate(NULL, kCFNumberIntType, &layers[i]);
+        CFNumberRef layer = CFNumberCreate(NULL, kCFNumberIntType, &items[i].layer);
         const void *keys[] = {kCGWindowOwnerName, kCGWindowLayer};
-        const void *values[] = {owner, layer};
+        const void *values[] = {items[i].owner, layer};
         CFDictionaryRef window = CFDictionaryCreate(NULL, keys, values, 2,
             &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
         CFArrayAppendValue(windows, window);
@@ -34,6 +36,13 @@ static void check_overlay(CFStringRef owner, const int *layers, size_t count, bo
     assert(strafe_is_expose_active() == expected);
     overlayWindows = NULL;
     CFRelease(windows);
+}
+
+static void check_overlay(CFStringRef owner, const int *layers, size_t count, bool expected) {
+    TestWindow items[8];
+    assert(count <= 8);
+    for (size_t i = 0; i < count; i++) { items[i] = (TestWindow){owner, layers[i]}; }
+    check_windows(items, count, expected);
 }
 
 static void check_overlay_detection(void) {
@@ -47,7 +56,14 @@ static void check_overlay_detection(void) {
     check_overlay(CFSTR("Dock"), (int[]){0, 19, 21}, 3, false);
     bool modern = false;
     if (__builtin_available(macOS 27.0, *)) { modern = true; }
-    check_overlay(CFSTR("Dock"), (int[]){20}, 1, modern);
+    // macOS 27: the visible Dock bar is a lone layer-20 Dock window (#22).
+    check_overlay(CFSTR("Dock"), (int[]){20}, 1, false);
+    // macOS 27 Mission Control: the same Dock window plus WindowManager windows.
+    check_windows((TestWindow[]){
+        {CFSTR("Dock"), 20}, {CFSTR("WindowManager"), 14}, {CFSTR("WindowManager"), 15}
+    }, 3, modern);
+    // WindowManager windows alone (no Dock overlay) are not Mission Control.
+    check_windows((TestWindow[]){{CFSTR("WindowManager"), 14}}, 1, false);
 }
 
 // Override the framework entry point in this test executable. Exercise the

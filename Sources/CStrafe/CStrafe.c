@@ -367,7 +367,8 @@ uint64_t strafe_tap_event_mask(void) {
 }
 
 // --- Overlay / Exposé detection (SPEC §2.5) -------------------------------
-// Heuristic: count Dock-owned windows at layers 18 and 20.
+// Heuristic: count Dock-owned windows at layers 18 and 20, plus on-screen
+// WindowManager windows (macOS 27 Mission Control).
 bool strafe_is_expose_active(void) {
     CFArrayRef windows = CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
@@ -375,12 +376,17 @@ bool strafe_is_expose_active(void) {
 
     int layer18Count = 0;
     int layer20Count = 0;
+    int windowManagerCount = 0;
     CFIndex count = CFArrayGetCount(windows);
     for (CFIndex i = 0; i < count; i++) {
         CFDictionaryRef win = (CFDictionaryRef)CFArrayGetValueAtIndex(windows, i);
         if (!win) { continue; }
 
         CFStringRef owner = (CFStringRef)CFDictionaryGetValue(win, kCGWindowOwnerName);
+        if (owner && CFStringCompare(owner, CFSTR("WindowManager"), 0) == kCFCompareEqualTo) {
+            windowManagerCount++;
+            continue;
+        }
         if (!owner || CFStringCompare(owner, CFSTR("Dock"), 0) != kCFCompareEqualTo) {
             continue;
         }
@@ -397,10 +403,14 @@ bool strafe_is_expose_active(void) {
     // Mission Control: layer18Count > 0 && layer20Count > layer18Count.
     if (layer18Count > 0 && layer20Count > 0 && layer20Count <= layer18Count) { return true; }
     if (layer18Count > 0 && layer20Count > layer18Count) { return true; }
-    // macOS 27 Mission Control can show a lone Dock window at layer 20.
+    // macOS 27 Mission Control shows a lone, display-sized Dock window at
+    // layer 20. The visible Dock bar is that same window (measured on 27.2.1),
+    // so the layer alone cannot tell them apart. Mission Control also shows
+    // WindowManager windows (Spaces bar, thumbnails, backdrop) from the start
+    // of its open animation to the end of its close; the Dock bar shows none.
     // Earlier systems retain the existing layer-18 requirement.
     if (__builtin_available(macOS 27.0, *)) {
-        if (layer20Count > 0) { return true; }
+        if (layer20Count > 0 && windowManagerCount > 0) { return true; }
     }
     return false;
 }
