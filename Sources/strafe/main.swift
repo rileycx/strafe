@@ -77,6 +77,11 @@ func runCLI(_ args: [String], engine: GestureSwitchEngine) -> Int32 {
         return showOrSetToggle(label: "space-switch hotkeys", argument: argument,
                                current: { HotkeyManager.enabled }, persist: HotkeyManager.persist(enabled:))
 
+    case "control-arrows":
+        return showOrSetToggle(label: "control arrows", argument: argument,
+                               current: { HotkeyManager.controlArrowsEnabled },
+                               persist: HotkeyManager.persistControlArrows(enabled:))
+
     case "release":
         // Follow-finger release speed; read by the running app on each swipe.
         return showOrSetPreset(ReleaseSpeed.self, label: "release speed", argument: argument)
@@ -96,7 +101,8 @@ func runCLI(_ args: [String], engine: GestureSwitchEngine) -> Int32 {
           strafe switch left|right    switch space once and exit
           strafe status               print accessibility / tap status
           strafe speed [preset]       show or set the swipe transition speed
-          strafe hotkeys [on|off]     show or set keyboard shortcut enablement
+          strafe hotkeys [on|off]     show or set custom keyboard shortcuts
+          strafe control-arrows [on|off]  use strafe for Control + Left/Right (default off)
           strafe follow [on|off]      show or set finger-tracking swipes
           strafe release [preset]     show or set the follow-finger release speed
 
@@ -157,7 +163,7 @@ func runMenuBarApp(engine: GestureSwitchEngine, openSettings: Bool = false) {
 
     let delegate = AppDelegate(engine: engine, openSettings: openSettings)
     app.delegate = delegate
-    app.run()
+    withExtendedLifetime(delegate) { app.run() }
 }
 
 @MainActor
@@ -168,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController!
     private let openSettingsOnLaunch: Bool
     private var settingsObserver: (any NSObjectProtocol)?
+    private var spaceObserver: (any NSObjectProtocol)?
 
     init(engine: GestureSwitchEngine, openSettings: Bool = false) {
         self.engine = engine
@@ -186,7 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         interceptor = SwipeInterceptor(engine: engine, releaseSpeed: { FollowFinger.activeReleaseSpeed },
                                        flickSensitivity: { FollowFinger.flickSensitivity })
 
-        hotkeys = HotkeyManager(engine: engine)
+        let arrows = ControlArrowInterceptor(engine: engine, useNative: interceptor.shouldUseNativeSwitch)
+        hotkeys = HotkeyManager(engine: engine, controlArrows: arrows)
         hotkeys.start()
 
         statusItem = StatusItemController(interceptor: interceptor, engine: engine, hotkeys: hotkeys)
@@ -200,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // SPEC §2.4 / §5: reset the prediction dictionary to live CGS data
         // whenever the OS reports a real space change, so rapid repeated swipes
         // don't overshoot bounds or snap back off a stale predicted index.
-        NSWorkspace.shared.notificationCenter.addObserver(
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil,
             queue: .main
@@ -223,6 +231,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         interceptor?.teardown()
         hotkeys?.stop()
         if let settingsObserver { DistributedNotificationCenter.default().removeObserver(settingsObserver) }
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 }

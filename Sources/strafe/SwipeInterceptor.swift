@@ -19,9 +19,9 @@ final class SwipeInterceptor: @unchecked Sendable {
     private let now: () -> TimeInterval
     private let overlayGrace: TimeInterval
     private var nativeUntil: TimeInterval = 0
-    private var eventTap: (any SwipeEventTap)?
+    private var eventTap: (any EventTapHandle)?
     private let accessibilityGranted: () -> Bool
-    private let makeTap: (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any SwipeEventTap)?
+    private let makeTap: (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any EventTapHandle)?
     private var recoveryTimer: Timer?
     private var wantsRunning = false
     private var reportedCreationFailure = false
@@ -61,7 +61,7 @@ final class SwipeInterceptor: @unchecked Sendable {
          releaseSpeed: @escaping () -> ReleaseSpeed? = { nil },
          flickSensitivity: @escaping () -> Int = { FollowFinger.defaultFlickSensitivity },
          neighborExists: @escaping (_ right: Bool) -> Bool = FollowFinger.liveNeighborExists,
-         makeTap: @escaping (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any SwipeEventTap)? = SystemSwipeEventTap.make) {
+         makeTap: @escaping (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any EventTapHandle)? = SystemEventTap.gestures) {
         self.engine = engine
         self.isExposeActive = isExposeActive
         self.now = now
@@ -356,51 +356,5 @@ final class SwipeInterceptor: @unchecked Sendable {
         } catch {
             FileHandle.standardError.write(Data("[SwipeInterceptor] switch failed: \(error)\n".utf8))
         }
-    }
-}
-
-/// The narrow lifecycle seam lets permission recovery be tested without
-/// installing a system event tap or requesting test-runner Accessibility.
-protocol SwipeEventTap: AnyObject {
-    var isEnabled: Bool { get }
-    func enable()
-    func disable()
-    func invalidate()
-}
-
-private final class SystemSwipeEventTap: SwipeEventTap {
-    private let port: CFMachPort
-    private let source: CFRunLoopSource
-
-    var isEnabled: Bool {
-        CFMachPortIsValid(port) && CGEvent.tapIsEnabled(tap: port)
-    }
-
-    static func make(callback: CGEventTapCallBack, userInfo: UnsafeMutableRawPointer) -> (any SwipeEventTap)? {
-        // Gesture (29) and dock-control (30) only. Never keyboard events.
-        guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap,
-            options: .defaultTap, eventsOfInterest: CGEventMask(strafe_tap_event_mask()),
-            callback: callback, userInfo: userInfo
-        ) else { return nil }
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
-            CFMachPortInvalidate(port)
-            return nil
-        }
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        return SystemSwipeEventTap(port: port, source: source)
-    }
-
-    private init(port: CFMachPort, source: CFRunLoopSource) {
-        self.port = port
-        self.source = source
-    }
-
-    func enable() { CGEvent.tapEnable(tap: port, enable: true) }
-    func disable() { CGEvent.tapEnable(tap: port, enable: false) }
-    func invalidate() {
-        disable()
-        CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        CFMachPortInvalidate(port)
     }
 }

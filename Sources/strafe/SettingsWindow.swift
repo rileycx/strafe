@@ -33,9 +33,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let interceptor: SwipeInterceptor
     private var recorders: [ShortcutAction: ShortcutRecorder] = [:]
     private var recordingAction: ShortcutAction?
-    private let enableShortcuts = NSButton(checkboxWithTitle: "Enable keyboard shortcuts", target: nil, action: nil)
+    private let enableShortcuts = NSButton(checkboxWithTitle: "Enable custom shortcuts", target: nil, action: nil)
     private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
     private let message = NSTextField(wrappingLabelWithString: "")
+    private let controlArrows = NSButton(checkboxWithTitle: "Use strafe for Control + ← / →", target: nil, action: nil)
+    private let controlHelp = NSTextField(wrappingLabelWithString: "")
     private let swipeStatus = NSTextField(wrappingLabelWithString: "")
     private let followFinger = NSButton(checkboxWithTitle: "Follow finger while swiping", target: nil, action: nil)
     private let release = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -49,7 +51,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.hotkeys = hotkeys
         self.engine = engine
         self.interceptor = interceptor
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 576),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "strafe Settings"
         window.isReleasedWhenClosed = false
@@ -72,7 +74,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
         statusTimer?.invalidate()
         statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshSwipeStatus() }
+            MainActor.assumeIsolated { self?.refreshStatus() }
         }
     }
 
@@ -130,6 +132,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         message.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         message.heightAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
 
+        controlArrows.target = self
+        controlArrows.action = #selector(toggleControlArrows)
+        controlArrows.setAccessibilityLabel("Use strafe for Control + Left and Right Arrow")
+        stack.addArrangedSubview(controlArrows)
+        controlHelp.font = .systemFont(ofSize: 12)
+        stack.addArrangedSubview(controlHelp)
+        controlHelp.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        controlHelp.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
+
         let divider = NSBox()
         divider.boxType = .separator
         stack.addArrangedSubview(divider)
@@ -184,11 +195,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         stack.addArrangedSubview(swipeStatus)
         swipeStatus.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -24).isActive = true
-        window?.setContentSize(NSSize(width: 550, height: 576))
+        window?.setContentSize(NSSize(width: 550, height: 640))
     }
 
     private func refresh() {
         enableShortcuts.state = HotkeyManager.enabled ? .on : .off
+        controlArrows.state = HotkeyManager.controlArrowsEnabled ? .on : .off
         for action in ShortcutAction.allCases {
             let recorder = recorders[action]!
             recorder.recording = recordingAction == action
@@ -196,7 +208,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         if let error = hotkeys.registrationError { message.stringValue = error }
         refreshMotion()
-        refreshSwipeStatus()
+        refreshStatus()
     }
 
     func refreshMotion() {
@@ -209,8 +221,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         flickValue.stringValue = "\(flickSensitivity.integerValue)%"
     }
 
-    private func refreshSwipeStatus() {
+    private func refreshStatus() {
         swipeStatus.stringValue = interceptor.statusDescription
+        let warning = hotkeys.controlArrowStatus
+        controlHelp.textColor = warning == nil ? .secondaryLabelColor : .systemOrange
+        controlHelp.stringValue = warning ?? "While Control is held, strafe pauses the two macOS Space shortcuts. If strafe quits unexpectedly, reopen it to restore them."
     }
 
     @objc private func beginRecording(_ sender: NSButton) {
@@ -264,6 +279,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         hotkeys.applyStoredState()
         message.stringValue = hotkeys.registrationError ?? ""
         refresh()
+    }
+
+    @objc private func toggleControlArrows() {
+        let enabled = controlArrows.state == .on
+        cancelRecording()
+        HotkeyManager.persistControlArrows(enabled: enabled)
+        hotkeys.applyStoredState()
     }
 
     @objc private func toggleFollow() {

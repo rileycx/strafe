@@ -123,7 +123,7 @@ final class SwipeRecoveryTests: XCTestCase {
     }
 }
 
-private final class FakeSwipeEventTap: SwipeEventTap {
+private final class FakeSwipeEventTap: EventTapHandle {
     private(set) var isEnabled = false
     private(set) var invalidated = false
     func enable() { if !invalidated { isEnabled = true } }
