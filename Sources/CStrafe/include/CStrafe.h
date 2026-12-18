@@ -106,7 +106,8 @@ int32_t strafe_field_gesture_phase(void);     // 132 -> CGSGesturePhase
 uint64_t strafe_tap_event_mask(void);
 
 // --- Overlay / Exposé passthrough (SPEC §2.5) -----------------------------
-// True when App Exposé or Mission Control is up (Dock windows at layers 18/20).
+// True when App Exposé or Mission Control is up (Dock windows at layers 18/20;
+// on macOS 27 also WindowManager windows, so the visible Dock bar is not a match).
 bool strafe_is_expose_active(void);
 
 #ifdef __cplusplus
