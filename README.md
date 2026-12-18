@@ -153,8 +153,19 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
   Escape cancels recording. Changes apply immediately and survive a restart.
   Shortcuts can be cleared or restored to defaults. Duplicate shortcuts and
   registration conflicts are reported without replacing the previous binding.
-  **Space-switch hotkeys**, `strafe hotkeys off`, and `strafe hotkeys on` toggle
-  shortcuts independently of swipe interception.
+  Toggle **Custom Space shortcuts** in the menu bar or use `strafe hotkeys off`
+  and `strafe hotkeys on`. This setting only controls the customizable pair.
+- **Control + ← / →** *(off by default)* — enable **Use strafe for Control + ← / →**
+  in Settings or the menu bar, or run `strafe control-arrows on`. Leave both
+  **Move left a space** and **Move right a space** enabled on their default
+  keys in macOS Keyboard Shortcuts › Mission Control. Choose **Instant** for
+  the fastest switch. Other transition speeds apply here too.
+
+  While you hold Control alone, strafe temporarily pauses those two shortcuts
+  in memory and uses its own pair. Releasing Control restores them. If strafe
+  crashes or is force-quit during that pause, reopen it to restore them or log
+  out and back in. Run `strafe control-arrows off` to turn the option off.
+  A very fast chord can still take the native path before the observer runs.
 - **Settings…** — open strafe from Applications or Spotlight, choose Settings
   from the menu bar, or press Command-comma while strafe is active. Login launches stay
   quiet. Use ⌘W to close Settings, ⌘M to minimize, or ⌘H to hide strafe.
@@ -204,7 +215,8 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
   strafe settings            # open settings for the running app, or start it
   strafe status              # print accessibility / tap status
   strafe speed [preset]      # show or set transition speed
-  strafe hotkeys [on|off]    # show or set Space-switch hotkeys
+  strafe hotkeys [on|off]    # show or set custom Space shortcuts
+  strafe control-arrows [on|off]  # show or set Control + Left/Right
   strafe follow [on|off]     # show or set finger-tracking swipes
   strafe release [preset]    # show or set the follow-finger release speed
   strafe                     # start the menu-bar app
@@ -212,15 +224,17 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
 
 ## Permissions
 
-strafe needs **Accessibility** permission, and only that. macOS requires it to
-create an *active* event tap — the kind that can suppress the slow animated
-swipe and replace it with the instant one.
+strafe requests **Accessibility** to replace the slow animated swipe. The
+active event tap sees only trackpad gesture and dock-control events.
 
-The tap sees only trackpad gesture and dock-control events. It does **not** see
-keystrokes: the event mask excludes key events entirely. The settings recorder
-receives key combinations only in strafe's focused window while recording.
-strafe has no network, telemetry, direct file access, or subprocess code.
-It saves transition, hotkey, and follow-finger preferences. AppKit saves
+Opting into Control + ← / → adds a passive observer for modifier changes.
+Neither tap receives key-down or key-up events. Carbon delivers registered
+shortcuts. The local shortcut recorder receives keys only while recording in
+strafe's focused Settings window. If modifier access is unavailable, Settings
+shows a warning and the macOS shortcuts stay in place.
+
+strafe has no networking, telemetry, direct file access or subprocess code.
+It saves settings and a temporary shortcut recovery marker. AppKit saves
 menu-bar icon visibility, which strafe resets on launch. See
 [SECURITY.md](SECURITY.md) for details.
 
@@ -229,7 +243,8 @@ strafe off (or remove it from the list).
 
 ## Uninstall
 
-1. Quit strafe from its menu-bar menu.
+1. Quit strafe from its menu-bar menu. If it crashed while Control was held,
+   reopen it first so it can restore the macOS shortcuts.
 2. Delete `strafe.app`.
 3. Remove its entry from **System Settings › Privacy & Security ›
    Accessibility**.
@@ -290,8 +305,10 @@ The timings above were measured on macOS 26.3; they are not macOS 27 benchmarks.
 
 ## Acknowledgments
 
-Thanks to these contributors:
+Thanks to these contributors.
 
+- [@eriko13](https://github.com/eriko13) for the modifier-only Control + arrow
+  approach and recovery tests adapted from [#14](https://github.com/rileycx/strafe/pull/14).
 - [Lewis Wood (@lewisdoesstuff)](https://github.com/lewisdoesstuff) for
   follow-finger swipes and release speed in [#18](https://github.com/rileycx/strafe/pull/18).
 - [@B3rK-3](https://github.com/B3rK-3) for flick sensitivity, drag handling

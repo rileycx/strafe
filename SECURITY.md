@@ -21,9 +21,9 @@ credential anywhere in this repository to steal.
 
 ## What strafe can do
 
-strafe installs one active `CGEventTap` and holds Accessibility permission to
-do so. The tap's event mask is defined in exactly one place, and it covers
-**only gesture and dock-control events** — not keystrokes.
+strafe installs one active `CGEventTap` with Accessibility permission.
+It covers **only gesture and dock-control events**. A separate, optional
+passive tap observes modifier changes when Control + arrows is enabled.
 
 - **Tap mask definition:** `Sources/CStrafe/CStrafe.c`, function
   `strafe_tap_event_mask()`:
@@ -36,7 +36,7 @@ do so. The tap's event mask is defined in exactly one place, and it covers
 
   That is `(1<<29) | (1<<30)` — the two private trackpad-gesture event types
   and nothing else. There is no `kCGEventKeyDown`/`kCGEventKeyUp` bit. There is
-  no second mask and no setting that widens this one.
+  no setting that widens this mask.
 
 - **Why keys are excluded — determination comment:** immediately above that
   function in `Sources/CStrafe/CStrafe.c` (the `KEY-EVENTS-IN-MASK
@@ -44,8 +44,8 @@ do so. The tap's event mask is defined in exactly one place, and it covers
   masked key events, that they were never acted on, and that they were
   removed. The tap now wakes only on real space-swipe gestures.
 
-- **The tap is installed here:** `Sources/strafe/SwipeInterceptor.swift`,
-  `SystemSwipeEventTap.make`, called by `SwipeInterceptor.recoverIfNeeded`, using
+- `SwipeInterceptor.recoverIfNeeded` calls `SystemEventTap.gestures` in
+  `Sources/strafe/EventTap.swift`. This installs the gesture tap with
   `CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
   options: .defaultTap, eventsOfInterest: mask, ...)` where `mask` comes
   straight from `strafe_tap_event_mask()` above.
@@ -64,6 +64,36 @@ in the tap's mask. The settings shortcut recorder receives key events only
 while recording in strafe's own focused window. It saves the chosen key code
 and modifier flags, not a history of input, and installs no global keyboard
 monitor or additional event tap.
+
+### Optional Control + arrow switching
+
+This feature is **off by default**. `SystemEventTap.modifiers` in
+`Sources/strafe/EventTap.swift` uses [`.listenOnly`](https://developer.apple.com/documentation/coregraphics/cgeventtapoptions/listenonly)
+with the single mask bit for [`.flagsChanged`](https://developer.apple.com/documentation/coregraphics/cgeventtype/flagschanged).
+The callback reads the modifier flags and returns the original event. There
+is no key-down or key-up bit. Only the two registered Carbon activations
+trigger a switch. The app also checks the current modifier flags at startup
+and when recovering, including once per second during a pause to catch a
+missed release. It records no modifier history.
+
+While Control alone is held, `ControlArrowInterceptor` checks for Mission
+Control and registers Control + Left and Control + Right. Both native bindings
+must be enabled with their original mappings. If the observer, permission,
+mappings or registrations are unavailable, strafe leaves the pair alone.
+
+`Sources/CStrafe/SpaceShortcuts.c` uses three weak-imported WindowServer
+functions. `CGSGetSymbolicHotKeyValue` checks the mappings and
+`CGSIsSymbolicHotKeyEnabled` checks the live state of shortcuts 79 and 81.
+`CGSSetSymbolicHotKeyEnabled` briefly pauses and restores them in memory.
+strafe never edits `com.apple.symbolichotkeys`. It restores the pair on
+release, extra modifiers, a tap interruption, recording, permission loss,
+disable or normal quit. A partial failure triggers a rollback.
+
+A crash or force-quit during a pause can leave shortcuts disabled until
+relaunch or logout. Before pausing, `SystemSpaceShortcuts` writes a two-bit
+restore marker in strafe's own preferences. It clears each bit once the
+corresponding shortcut is back or has been remapped. Failed restores are
+retried, including on launch with the feature turned off.
 
 ### Exactly what event data strafe touches
 
@@ -126,7 +156,9 @@ On macOS 27 and later, the visible Dock bar also has a layer-20 window. For
 that layout, strafe checks for an on-screen WindowManager window as well.
 Older systems keep the layer-18 requirement. strafe checks at the start of
 horizontal swipes and, on macOS 27, at the start and end of vertical Dock
-gestures. It keeps only a short deadline in memory so the Dock can finish
+gestures. The optional Control + arrow feature checks when Control is
+pressed alone and on a shortcut activation. strafe retains a short deadline
+in memory so the Dock can finish
 closing Mission Control. There is no background polling of windows.
 
 ---
@@ -162,7 +194,7 @@ Each of these is verifiable with a single grep over `Sources/`.
 
 - **No dynamic loading.** strafe does not `dlopen`/`dlsym` anything. The private
   CGS symbols it uses are weak-imported at link time and guarded by an address
-  check (`strafe_cgs_available`, `CStrafe.c`):
+  check in `CStrafe.c` and `SpaceShortcuts.c`.
 
   ```
   grep -rniE 'dlopen|dlsym' Sources/    # zero hits
@@ -178,9 +210,10 @@ Each of these is verifiable with a single grep over `Sources/`.
   art, it does **not** shell out to `tccutil` or anything else
   (`grep -rniE 'Process\(\)|/usr/bin|/bin/|tccutil' Sources/` — no spawns).
 
-- **Persistence is limited to settings.** strafe stores no databases and no
+- **Persistence is limited to settings and shortcut recovery.** strafe stores no databases and no
   caches. Its `UserDefaults` values include `transitionSpeed` (the selected
-  transition preset), `spaceHotkeysEnabled` (the keyboard-shortcut toggle),
+  transition preset), `spaceHotkeysEnabled` (custom shortcuts), `controlArrowsEnabled`
+  (the opt-in native pair), `pendingSpaceShortcutRestore` (temporary recovery marker),
   `spaceShortcut.left` / `spaceShortcut.right` (a key code and modifier flags,
   or a cleared shortcut), and `followFinger`, `releaseSpeed` and
   `flickSensitivity` (the follow-finger settings). See `TransitionSpeed.swift`, `HotkeyManager.swift`,
@@ -205,9 +238,8 @@ Each of these is verifiable with a single grep over `Sources/`.
   Changing the hotkey setting flushes the shared preference and posts a local
   `DistributedNotificationCenter` notification in the same login session.
   It carries no payload. A running strafe rereads its own preference and
-  updates only its existing Carbon shortcut registrations; it does not accept
-  commands or settings from notification data. This adds no network access or
-  permissions.
+  updates its Carbon registrations and optional modifier observer. It ignores
+  notification data.
 
   Changing a motion preset or the follow-finger toggle sends a separate
   payload-free notification. The app reloads these values from the same
@@ -235,8 +267,9 @@ event with a faster copy. See `Sources/strafe/Permissions.swift` for
 the trust check (`AXIsProcessTrusted` / `AXIsProcessTrustedWithOptions`), which
 is the only permission strafe requests.
 
-strafe does not request Input Monitoring, Full Disk Access, Screen Recording,
-or any other permission.
+strafe makes no explicit Input Monitoring request. If macOS denies modifier
+access, the optional Control + arrow feature leaves the system pair in place.
+There are no Full Disk Access or Screen Recording requests.
 
 ---
 
@@ -255,8 +288,8 @@ wc -l Sources/strafe/*.swift Sources/CStrafe/*.[ch] Sources/CStrafe/include/*.h
 grep -rniE 'URLSession|NSURL|Network|CFSocket|socket|curl|http://|https://|dlopen|dlsym' Sources/
 grep -rniE 'Process\(\)|tccutil|/usr/bin|/bin/' Sources/
 
-# 4. Confirm the tap mask excludes keystrokes, and that there is only one mask.
-grep -rn 'strafe_tap_event_mask' Sources/
+# 4. Inspect the separate gesture and modifier masks and registration paths.
+grep -rnE 'strafe_tap_event_mask|modifierMask|tapCreate|RegisterEventHotKey' Sources/
 
 # 5. Inspect settings storage.
 grep -rn 'Preferences.store' Sources/
@@ -264,9 +297,8 @@ grep -rn 'Preferences.store' Sources/
 
 For the deep dive on exactly which private CGEvent fields are used and why, read
 `docs/SPEC.md`. Caveat: `docs/SPEC.md` documents the upstream reference
-implementation strafe was reimplemented from — the `tccutil` call, the second
-event tap, and the key-event masking it describes are upstream-only and
-intentionally absent from strafe.
+implementation strafe was reimplemented from. Its `tccutil` call, global
+shortcut recorder and key-down/up tap masks are absent from strafe.
 
 ---
 

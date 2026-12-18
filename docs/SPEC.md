@@ -11,11 +11,11 @@
 >
 > - **The `tccutil reset Accessibility` subprocess call** (§4). strafe never
 >   shells out to `tccutil` or any other process.
-> - **The second event tap** used for hotkey recording (§4). strafe has exactly
->   one event tap and records hotkeys via Carbon, not a tap.
-> - **Key-event masking / key events in the tap mask** (§2.1). strafe's tap masks
->   only the two private gesture types (`1<<29 | 1<<30`); it never masks or
->   inspects `kCGEventKeyDown`/`kCGEventKeyUp`, so it cannot observe keystrokes.
+> - **The global hotkey recorder** (§4). strafe records shortcuts in its
+>   focused Settings window and receives registered activations via Carbon.
+> - **Key-down and key-up events in the tap mask** (§2.1). strafe's active
+>   tap covers two gesture types (`1<<29 | 1<<30`). The opt-in Control + arrow
+>   observer is passive and receives only `flagsChanged` events.
 >
 > For the authoritative statement of what strafe actually does — and grep-able
 > proof of what it does not — see [SECURITY.md](../SECURITY.md).
