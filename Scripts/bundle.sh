@@ -10,6 +10,7 @@ cd "$ROOT_DIR"
 APP_NAME="strafe"
 BUNDLE_ID="com.rileycx.strafe"
 BIN_NAME="strafe"
+ICON_NAME="StrafeSeitenwechsel"
 
 BUILD_DIR="$ROOT_DIR/build"
 APP_DIR="$BUILD_DIR/$APP_NAME.app"
@@ -41,8 +42,10 @@ fi
 
 echo "==> Assembling $APP_NAME.app (version $VERSION)…"
 rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR"
+mkdir -p "$MACOS_DIR" "$APP_DIR/Contents/Resources"
 cp "$BIN_PATH" "$MACOS_DIR/$BIN_NAME"
+# App icon: the .icns for older systems, Assets.car for the macOS 26+ icon.
+cp "$ROOT_DIR/Resources/$ICON_NAME.icns" "$ROOT_DIR/Resources/Assets.car" "$APP_DIR/Contents/Resources/"
 
 # Strip symbols from the SHIPPED copy (not the .build artifact) BEFORE signing —
 # stripping mutates the binary and would invalidate a prior signature. -rSTx
@@ -64,6 +67,10 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>$BIN_NAME</string>
     <key>CFBundleIdentifier</key>
     <string>$BUNDLE_ID</string>
+    <key>CFBundleIconFile</key>
+    <string>$ICON_NAME</string>
+    <key>CFBundleIconName</key>
+    <string>$ICON_NAME</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
