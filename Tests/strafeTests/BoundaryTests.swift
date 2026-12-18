@@ -16,6 +16,53 @@ final class BoundaryTests: XCTestCase {
         XCTAssertEqual(engine.attempts, 0)
     }
 
+    func testNativeSwipeStaysIntactAcrossOverlayGraceAndDoesNotExtendIt() {
+        var time = 100.0
+        var overlay = true
+        let engine = RecordingEngine()
+        let interceptor = SwipeInterceptor(engine: engine, isExposeActive: { overlay },
+                                           now: { time }, overlayGrace: 0.6)
+        XCTAssertNotNil(send(1, to: interceptor))
+        XCTAssertNotNil(send(8, to: interceptor))
+        overlay = false
+        time += 0.55
+        XCTAssertNotNil(send(1, to: interceptor))
+        time += 0.1  // The deadline passes in the middle of a native swipe.
+        XCTAssertNotNil(send(2, to: interceptor))
+        XCTAssertNotNil(send(4, to: interceptor))
+        XCTAssertEqual(engine.attempts, 0)
+        XCTAssertNil(send(1, to: interceptor))
+        XCTAssertNil(send(2, to: interceptor))
+        XCTAssertEqual(engine.attempts, 1)
+    }
+
+    func testVerticalDismissalLeavesNextSwipeWithTheDock() {
+        var overlay = true
+        let engine = RecordingEngine()
+        let interceptor = SwipeInterceptor(engine: engine, isExposeActive: { overlay },
+                                           now: { 10 }, overlayGrace: 0.6)
+        let vertical = event(4)
+        vertical.setIntegerValueField(CGEventField(rawValue: 123)!, value: 2)
+        XCTAssertTrue(interceptor.handle(type: CGEventType(rawValue: 30)!, event: vertical)?
+            .takeUnretainedValue() === vertical)
+        overlay = false
+        for phase: Int64 in [1, 2, 4] { XCTAssertNotNil(send(phase, to: interceptor)) }
+        XCTAssertEqual(engine.attempts, 0)
+    }
+
+    func testNewOverlaySwipeClearsAbandonedTrackingEvenWithoutGrace() {
+        var overlay = false
+        let engine = RecordingEngine()
+        let interceptor = SwipeInterceptor(engine: engine, isExposeActive: { overlay }, overlayGrace: 0)
+        XCTAssertNil(send(1, to: interceptor))
+        overlay = true
+        for phase: Int64 in [1, 2, 8] { XCTAssertNotNil(send(phase, to: interceptor)) }
+        XCTAssertEqual(engine.attempts, 0)
+        overlay = false
+        XCTAssertNil(send(1, to: interceptor))
+        XCTAssertNil(send(8, to: interceptor))
+    }
+
     func testEngineBlocksBothEdges() {
         for (index, direction) in [(UInt32(0), SwitchDirection.left), (4, .right)] {
             let engine = GestureSwitchEngine(spaceInfo: {
@@ -81,8 +128,11 @@ final class BoundaryTests: XCTestCase {
         return event
     }
 
-    private func send(_ phase: Int64, to interceptor: SwipeInterceptor) -> Unmanaged<CGEvent>? {
-        interceptor.handle(type: CGEventType(rawValue: 30)!, event: event(phase))
+    private func send(_ phase: Int64, to interceptor: SwipeInterceptor) -> CGEvent? {
+        let sample = event(phase)
+        return withExtendedLifetime(sample) {
+            interceptor.handle(type: CGEventType(rawValue: 30)!, event: sample)?.takeUnretainedValue()
+        }
     }
 }
 

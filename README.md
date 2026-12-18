@@ -242,6 +242,15 @@ scrolling orientation. This build handles both at runtime (it checks the
 Natural scrolling setting each time it posts), retaining the existing gesture
 format on earlier macOS versions.
 
+If switches run backwards or get stuck at a desktop edge on v0.1.2, rebuild
+from `main`. The current source handles both Natural scrolling settings and
+discards a predicted position after one second without a Space change.
+
+Immediately after Mission Control, a swipe can still show the native slide.
+The Dock can ignore synthetic switches while it closes. strafe lets macOS
+handle the gesture when it sees the overlay and for 600 ms after the last
+sighting. It never replays that swipe later.
+
 After replacing an ad-hoc signed build, remove the stale strafe entry in
 **System Settings › Privacy & Security › Accessibility**, add the updated
 `/Applications/strafe.app`, enable it, and relaunch strafe.

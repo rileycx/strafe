@@ -109,9 +109,12 @@ via `CFPreferencesCopyAppValue` in `natural_scrolling_enabled`,
 that orientation, so strafe needs it to post the correct sign. It is read, used
 for that one event, and discarded; strafe never writes it.
 
-On macOS 27 and later, a Dock-owned window at layer 20 is enough to detect
-Mission Control; older systems keep the existing layer-18 requirement. This
-uses the same window metadata and adds no permissions or data collection.
+On macOS 27 and later, the visible Dock bar also has a layer-20 window. For
+that layout, strafe checks for an on-screen WindowManager window as well.
+Older systems keep the layer-18 requirement. strafe checks at the start of
+horizontal swipes and, on macOS 27, at the start and end of vertical Dock
+gestures. It keeps only a short deadline in memory so the Dock can finish
+closing Mission Control. There is no background polling of windows.
 
 ---
 
