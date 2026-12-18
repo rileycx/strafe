@@ -10,6 +10,15 @@ static CGEventRef postedEvents[6];
 static unsigned postedCount;
 static CFArrayRef overlayWindows;
 
+// Exercise both orientations on one machine without changing system settings.
+// In particular, do not ask the production function for the expected sign (#17).
+static CFPropertyListRef naturalScrolling;
+CFPropertyListRef CFPreferencesCopyAppValue(CFStringRef key, CFStringRef applicationID) {
+    assert(CFEqual(key, CFSTR("com.apple.swipescrolldirection")));
+    assert(CFEqual(applicationID, kCFPreferencesAnyApplication));
+    return naturalScrolling ? CFRetain(naturalScrolling) : NULL;
+}
+
 // Supply window metadata so overlay tests do not depend on the live desktop.
 CFArrayRef CGWindowListCopyWindowInfo(CGWindowListOption options, CGWindowID relativeToWindow) {
     assert(options == (kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements));
@@ -74,14 +83,14 @@ void CGEventPost(CGEventTapLocation location, CGEventRef event) {
     postedEvents[postedCount++] = (CGEventRef)CFRetain(event);
 }
 
-static void check_instant_switch(StrafeDirection direction) {
+static void check_instant_switch(StrafeDirection direction, bool natural) {
     postedCount = 0;
     assert(strafe_post_switch_gesture(direction, 2000));
     bool augmented = strafe_uses_iohid_payload();
     assert(postedCount == (augmented ? 6 : 3));
     const int phases[] = {1, 2, 4};
     double sign = direction == StrafeDirectionRight ? 1 : -1;
-    if (strafe_posted_sign_reversed()) sign = -sign;
+    if (augmented && natural) sign = -sign;
     for (unsigned i = 0; i < 3; i++) {
         CGEventRef event = postedEvents[i * (augmented ? 2 : 1)];
         assert(CGEventGetType(event) == 30);
@@ -169,8 +178,23 @@ int main(void) {
     assert(!strafe_event_moves_right(-1));
     assert(!strafe_event_moves_right(0));
     assert(strafe_tap_event_mask() == ((1ULL << 29) | (1ULL << 30)));
-    check_instant_switch(StrafeDirectionRight);
-    check_instant_switch(StrafeDirectionLeft);
+    // A missing setting means on. Also exercise a live off/on change, and
+    // both Boolean and numeric representations of the system preference.
+    int zero = 0;
+    CFNumberRef off = CFNumberCreate(NULL, kCFNumberIntType, &zero);
+    const struct { CFPropertyListRef value; bool enabled; } settings[] = {
+        {NULL, true}, {kCFBooleanFalse, false}, {kCFBooleanTrue, true},
+        {off, false}, {kCFBooleanTrue, true}
+    };
+    for (unsigned i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
+        naturalScrolling = settings[i].value;
+        const bool natural = settings[i].enabled;
+        assert(strafe_posted_sign_reversed() == (strafe_uses_iohid_payload() && natural));
+        check_instant_switch(StrafeDirectionRight, natural);
+        check_instant_switch(StrafeDirectionLeft, natural);
+    }
+    naturalScrolling = NULL;
+    CFRelease(off);
     check_overlay_detection();
     puts("IOHID payload, direction, and overlay tests passed (no events posted)");
 }

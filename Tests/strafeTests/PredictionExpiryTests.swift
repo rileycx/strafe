@@ -47,6 +47,22 @@ final class PredictionExpiryTests: XCTestCase {
         XCTAssertEqual(posts.count, 1)
     }
 
+    func testTwoSpacesAllowImmediateReversalButNeverOvershoot() throws {
+        let posts = PostRecorder()
+        let engine = GestureSwitchEngine(
+            spaceInfo: { Self.info(index: 0, count: 2) },
+            now: { 0 },
+            post: { _, _ in posts.record() }
+        )
+        for _ in 0..<3 {
+            XCTAssertThrowsError(try engine.switchSpace(.left))
+            try engine.switchSpace(.right)
+            XCTAssertThrowsError(try engine.switchSpace(.right))
+            try engine.switchSpace(.left)
+        }
+        XCTAssertEqual(posts.count, 6)
+    }
+
     private static func info(index: UInt32, count: UInt32) -> StrafeInfo {
         var info = StrafeInfo()
         info.currentIndex = index
