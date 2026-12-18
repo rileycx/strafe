@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// The app's main menu. strafe is an accessory app with no visible menu bar
 /// until its Settings window is in front, but AppKit still routes key
@@ -6,6 +7,18 @@ import AppKit
 /// when a menu item carries them, so this menu provides them.
 @MainActor
 enum AppMenu {
+    /// A normal Finder or Spotlight launch opens Settings. Background launches
+    /// and the bare CLI stay quiet unless explicitly asked for settings.
+    static func opensSettings(for event: NSAppleEventDescriptor?, hidden: Bool) -> Bool {
+        guard !hidden, let event, event.eventID == kAEOpenApplication else { return false }
+        for key in [keyAELaunchedAsLogInItem, keyAELaunchedAsServiceItem] {
+            if event.attributeDescriptor(forKeyword: key) != nil || event.paramDescriptor(forKeyword: key) != nil {
+                return false
+            }
+        }
+        return true
+    }
+
     static func make(settingsTarget: AnyObject) -> NSMenu {
         let mainMenu = NSMenu()
 

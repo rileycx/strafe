@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 @testable import strafe
 
@@ -6,6 +7,23 @@ import XCTest
 /// Settings window ignores those shortcuts unless the menu carries them.
 @MainActor
 final class AppMenuTests: XCTestCase {
+    func testSettingsOnlyOpenOnInteractiveLaunch() {
+        func launchEvent(_ id: AEEventID = kAEOpenApplication) -> NSAppleEventDescriptor {
+            NSAppleEventDescriptor(eventClass: kCoreEventClass, eventID: id, targetDescriptor: nil,
+                                   returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        }
+        XCTAssertTrue(AppMenu.opensSettings(for: launchEvent(), hidden: false))
+        XCTAssertFalse(AppMenu.opensSettings(for: nil, hidden: false))
+        XCTAssertFalse(AppMenu.opensSettings(for: launchEvent(), hidden: true))
+        XCTAssertFalse(AppMenu.opensSettings(for: launchEvent(kAEOpenDocuments), hidden: false))
+        let login = launchEvent()
+        login.setAttribute(NSAppleEventDescriptor(boolean: true), forKeyword: keyAELaunchedAsLogInItem)
+        XCTAssertFalse(AppMenu.opensSettings(for: login, hidden: false))
+        let service = launchEvent()
+        service.setParam(NSAppleEventDescriptor(boolean: true), forKeyword: keyAELaunchedAsServiceItem)
+        XCTAssertFalse(AppMenu.opensSettings(for: service, hidden: false))
+    }
+
     func testStandardShortcutsReachTheirAppKitActions() {
         _ = NSApplication.shared
         let menu = AppMenu.make(settingsTarget: NSObject())
