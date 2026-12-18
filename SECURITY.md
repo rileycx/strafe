@@ -10,10 +10,11 @@ The whole program is about **2,870 lines** of Swift + C
 You can build it from source in about 30 seconds (`swift build`) and audit it
 in an afternoon.
 
-**strafe ships no binaries.** It is distributed as source only — the only way
-to run it is to compile the code you can read. There is no prebuilt artifact,
-no download, and no update channel to trust. Updating means pulling this
-repository and building again.
+**Build the executable from source.** The two files in `Resources/` are icon
+assets. Check the catalog with `xcrun assetutil --info Resources/Assets.car`
+and the fallback with `file Resources/*.icns`. The bundle script copies them
+to `Contents/Resources` and signs the locally compiled executable and bundle.
+Updating means pulling this repository and building again.
 
 This is also why the CI configuration holds no secrets. GitHub Actions
 (`.github/workflows/ci.yml`) runs with `permissions: contents: read`, builds,

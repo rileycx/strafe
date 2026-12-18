@@ -156,8 +156,10 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
   registration conflicts are reported without replacing the previous binding.
   **Space-switch hotkeys**, `strafe hotkeys off`, and `strafe hotkeys on` toggle
   shortcuts independently of swipe interception.
-- **Settings…** — configure keyboard shortcuts, transition speed, and
-  follow-finger swiping in a native window. Command-comma opens settings while strafe is active.
+- **Settings…** — open strafe from Applications or Spotlight, choose Settings
+  from the menu bar, or press Command-comma while strafe is active. Login launches stay
+  quiet. Use ⌘W to close Settings, ⌘M to minimize, or ⌘H to hide strafe.
+  Closing Settings leaves strafe running.
 - **Menu bar** — click the strafe icon to enable/disable interception, check
   whether swipe interception is actually active, and see which version you're running
   and where to get a newer one.
@@ -192,8 +194,8 @@ This update was tested on macOS 27.0; older macOS versions have not been reteste
 
 - **Hide from menu bar** *(menu bar › Hide from menu bar)* — hide the strafe
   icon from the menu bar. The app keeps running: swipes and shortcuts still work.
-  To get the icon back, open strafe again. The icon also returns on every fresh
-  launch.
+  Reopening strafe restores the icon and brings Settings to the front.
+  The icon also returns on every fresh launch.
 - **CLI:**
 
   ```
@@ -284,6 +286,13 @@ The timings above were measured on macOS 26.3; they are not macOS 27 benchmarks.
 
 Thanks to these contributors:
 
+- [@lenard-d](https://github.com/lenard-d) for the Dock and Mission Control
+  fixes, app icon, Settings shortcuts, and launch behavior in
+  [#23](https://github.com/rileycx/strafe/pull/23),
+  [#24](https://github.com/rileycx/strafe/pull/24),
+  [#25](https://github.com/rileycx/strafe/pull/25),
+  [#26](https://github.com/rileycx/strafe/pull/26), and
+  [#27](https://github.com/rileycx/strafe/pull/27).
 - [Maroun Najjar (@thecolormaroun)](https://github.com/thecolormaroun) for the
   Space-switch hotkey toggle in [PR #4](https://github.com/rileycx/strafe/pull/4).
 - [Matteo Sandrin (@matteosandrin)](https://github.com/matteosandrin) for menu-bar

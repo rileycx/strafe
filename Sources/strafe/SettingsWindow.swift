@@ -65,6 +65,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func showSettings() {
         refresh()
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         showWindow(nil)
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
