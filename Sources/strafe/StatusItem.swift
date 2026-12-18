@@ -19,7 +19,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     )
     private var speedItems: [NSMenuItem] = []
     private let hotkeysItem = NSMenuItem(
-        title: "Space-switch hotkeys", action: #selector(toggleHotkeys), keyEquivalent: ""
+        title: "Custom Space shortcuts", action: #selector(toggleHotkeys), keyEquivalent: ""
+    )
+    private let controlArrowsItem = NSMenuItem(
+        title: "Use strafe for Control + ← / →", action: #selector(toggleControlArrows), keyEquivalent: ""
     )
     private let followItem = NSMenuItem(
         title: "Follow finger while swiping", action: #selector(toggleFollow), keyEquivalent: ""
@@ -81,6 +84,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if hotkeys != nil {
             hotkeysItem.target = self
             menu.addItem(hotkeysItem)
+            controlArrowsItem.target = self
+            controlArrowsItem.toolTip = "Pause the macOS Space shortcuts while Control is held. See Settings for details."
+            menu.addItem(controlArrowsItem)
         }
         menu.addItem(accessibilityItem)
         if settings != nil {
@@ -207,6 +213,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    @objc private func toggleControlArrows() {
+        guard let hotkeys else { return }
+        HotkeyManager.persistControlArrows(enabled: !HotkeyManager.controlArrowsEnabled)
+        hotkeys.applyStoredState()
+        refresh()
+    }
+
     /// Switch between the instant swipe and the finger-tracking swipe that
     /// only speeds up the release (FollowFinger.swift).
     @objc private func toggleFollow() {
@@ -249,6 +262,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         accessibilityItem.title = interceptor.statusDescription
         hotkeysItem.state = HotkeyManager.enabled ? .on : .off
+        controlArrowsItem.state = HotkeyManager.controlArrowsEnabled ? .on : .off
         followItem.state = FollowFinger.enabled ? .on : .off
         releaseItem.isHidden = !FollowFinger.enabled
         let release = ReleaseSpeed.stored

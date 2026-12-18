@@ -22,6 +22,13 @@ struct KeyboardShortcut: Codable, Equatable, Sendable {
         self.init(keyCode: UInt32(event.keyCode), modifiers: modifiers)
     }
 
+    static func controlArrow(_ action: ShortcutAction) -> KeyboardShortcut {
+        KeyboardShortcut(keyCode: UInt32(action == .left ? kVK_LeftArrow : kVK_RightArrow),
+                         modifiers: UInt32(controlKey))
+    }
+
+    var isControlArrow: Bool { self == .controlArrow(.left) || self == .controlArrow(.right) }
+
     var validationError: String? {
         guard keyCode < 128, modifiers & ~Self.allowedModifiers == 0,
               ![54, 55, 56, 57, 58, 59, 60, 61, 62, 63].contains(keyCode) else {

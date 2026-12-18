@@ -23,6 +23,16 @@ typedef enum {
     StrafeDirectionRight = 1,  // next space
 } StrafeDirection;
 
+// The default Control+Left/Right pair in live WindowServer state.
+typedef enum {
+    StrafeShortcutUnavailable,
+    StrafeShortcutRemapped,
+    StrafeShortcutDisabled,
+    StrafeShortcutEnabled,
+} StrafeShortcutState;
+StrafeShortcutState strafe_space_shortcut_state(StrafeDirection direction);
+bool strafe_set_space_shortcut_enabled(StrafeDirection direction, bool enabled);
+
 // Topology for one display, filled by strafe_get_space_info().
 typedef struct {
     unsigned int currentIndex;   // zero-based index of the active space on this display

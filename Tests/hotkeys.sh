@@ -25,8 +25,9 @@ try:
         assert select.select([listener.stdout], [], [], 4)[0], 'Notification delivery timed out'
         actual = listener.stdout.readline().strip()
         assert actual == line, (line, actual)
-    expect('ACTIVE 2')
-    for value, expected in [('off', 0), ('on', 2), ('off', 0), ('on', 2)]:
+    expect('ACTIVE 2 off')
+    for value, expected in [('off', '0 off'), ('on', '2 off'), ('arrows-on', '2 on'),
+                            ('off', '0 on'), ('arrows-off', '0 off'), ('on', '2 off')]:
         subprocess.run([binary, domain, value], check=True)
         expect('ACTIVE ' + str(expected))
     print('PASS: separate processes apply on/off changes without restarting')

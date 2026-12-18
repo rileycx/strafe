@@ -9,3 +9,12 @@ clang -Wall -Wextra -Werror -fsanitize=undefined \
   -framework ApplicationServices -framework CoreGraphics -framework CoreFoundation \
   -o "$test_binary"
 "$test_binary"
+
+clang -Wall -Wextra -Werror -fsanitize=undefined \
+  -DCGSIsSymbolicHotKeyEnabled=testShortcutEnabled \
+  -DCGSGetSymbolicHotKeyValue=testGetShortcut \
+  -DCGSSetSymbolicHotKeyEnabled=testSetShortcut \
+  Tests/SpaceShortcutTests.c Sources/CStrafe/SpaceShortcuts.c \
+  -I Sources/CStrafe/include -framework ApplicationServices -framework CoreGraphics \
+  -o "$test_binary"
+"$test_binary"

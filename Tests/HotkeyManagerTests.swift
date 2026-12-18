@@ -18,6 +18,13 @@ struct TestEngine: SwitchEngine {
 @_silgen_name("test_registration_count") private func registrationCount() -> UInt32
 @_silgen_name("test_reject_key") private func rejectKey(_ key: UInt32)
 
+@MainActor
+private final class TestArrows: ControlArrowHandling {
+    var statusMessage: String?
+    var enabled = false
+    func setEnabled(_ enabled: Bool) { self.enabled = enabled }
+}
+
 @main struct HotkeyManagerTests {
     @MainActor static func main() {
         let mode = CommandLine.arguments[2]
@@ -25,11 +32,17 @@ struct TestEngine: SwitchEngine {
             HotkeyManager.persist(enabled: mode == "on")
             return
         }
+        if mode == "arrows-on" || mode == "arrows-off" {
+            HotkeyManager.persistControlArrows(enabled: mode == "arrows-on")
+            return
+        }
         NSApplication.shared.setActivationPolicy(.accessory)
-        let manager = HotkeyManager(engine: TestEngine())
+        let arrows = TestArrows()
+        let manager = HotkeyManager(engine: TestEngine(), controlArrows: arrows)
         manager.start()
         defer { manager.stop() }
         if mode == "selftest" {
+            precondition(!HotkeyManager.controlArrowsEnabled && !arrows.enabled)
             precondition(HotkeyManager.enabled && activeHotkeys() == 2)
             manager.start()
             manager.applyStoredState()
@@ -72,20 +85,61 @@ struct TestEngine: SwitchEngine {
             precondition(activeHotkeys() == 1 && ShortcutAction.left.storedShortcut == custom)
             precondition(manager.restoreDefaultShortcuts() == nil && activeHotkeys() == 2)
             precondition(ShortcutAction.left.storedShortcut == ShortcutAction.left.defaultShortcut)
+            HotkeyManager.persistControlArrows(enabled: true)
+            manager.applyStoredState()
+            precondition(arrows.enabled && activeHotkeys() == 2)
+            manager.setRecording(true)
+            precondition(!arrows.enabled && activeHotkeys() == 0)
+            manager.setRecording(false)
+            precondition(arrows.enabled && activeHotkeys() == 2)
+            precondition(manager.updateShortcut(.controlArrow(.left), for: .left) != nil)
+            precondition(ShortcutAction.left.storedShortcut == ShortcutAction.left.defaultShortcut)
+            HotkeyManager.persistControlArrows(enabled: false)
+            manager.applyStoredState()
+            precondition(manager.updateShortcut(.controlArrow(.left), for: .left) == nil)
+            HotkeyManager.persistControlArrows(enabled: true)
+            manager.applyStoredState()
+            precondition(!arrows.enabled && manager.controlArrowStatus != nil && activeHotkeys() == 2)
+            precondition(manager.restoreDefaultShortcuts() == nil)
+            precondition(arrows.enabled && manager.controlArrowStatus == nil && activeHotkeys() == 2)
+            manager.stop()
+            precondition(!arrows.enabled && activeHotkeys() == 0)
+            HotkeyManager.persistControlArrows(enabled: false)
+
+            // Both pairs use the same numeric IDs. A foreign or stale Carbon
+            // activation must never reach the other pair's handler.
+            var fired: [SwitchDirection] = []
+            let pair = CarbonShortcuts(signature: 42) { fired.append($0) }
+            let shortcuts: [ShortcutAction: KeyboardShortcut] = [.left: .controlArrow(.left), .right: .controlArrow(.right)]
+            rejectKey(UInt32(kVK_RightArrow))
+            pair.register(shortcuts)
+            precondition(pair.registrationError != nil && activeHotkeys() == 0)
+            rejectKey(UInt32.max)
+            pair.register(shortcuts)
+            precondition(pair.registrationError == nil && activeHotkeys() == 2)
+            precondition(pair.dispatch(EventHotKeyID(signature: 44, id: 1)) == eventNotHandledErr)
+            precondition(pair.dispatch(EventHotKeyID(signature: 42, id: 5)) == eventNotHandledErr)
+            precondition(pair.dispatch(EventHotKeyID(signature: 42, id: 1)) == noErr)
+            precondition(pair.dispatch(EventHotKeyID(signature: 42, id: 2)) == noErr)
+            pair.unregister()
+            precondition(pair.dispatch(EventHotKeyID(signature: 42, id: 1)) == eventNotHandledErr)
+            precondition(fired == [.left, .right] && activeHotkeys() == 0)
+            print("PASS: independent opt-in, recording, conflicts, Carbon signatures, and partial registration rollback")
             print("PASS: default, repeated enable/disable, and restart")
             print("PASS: customization, persistence, duplicate/reserved validation, recorder suspension, conflict rollback, clear, restore")
             return
         }
         precondition(mode == "listen")
-        var previous = activeHotkeys()
+        func status() -> String { "\(activeHotkeys()) \(arrows.enabled ? "on" : "off")" }
+        var previous = status()
         print("ACTIVE \(previous)"); fflush(stdout)
-        let deadline = Date(timeIntervalSinceNow: 12)
+        let deadline = Date(timeIntervalSinceNow: 25)
         let timer = Timer(timeInterval: 0.02, repeats: true) { _ in }
         RunLoop.main.add(timer, forMode: .default)
         defer { timer.invalidate() }
         while Date() < deadline {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
-            let current = activeHotkeys()
+            let current = status()
             if current != previous {
                 print("ACTIVE \(current)"); fflush(stdout)
                 previous = current
