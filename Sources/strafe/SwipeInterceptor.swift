@@ -48,6 +48,7 @@ final class SwipeInterceptor: @unchecked Sendable {
 
     // Follow-finger mode (SPEC §2.6). Main-run-loop confined.
     private let releaseSpeed: () -> ReleaseSpeed?
+    private let flickSensitivity: () -> Int
     private let neighborExists: (_ right: Bool) -> Bool
     /// The real swipe being followed, or nil in the default (instant) mode.
     private var followed: FollowedSwipe?
@@ -58,6 +59,7 @@ final class SwipeInterceptor: @unchecked Sendable {
          overlayGrace: TimeInterval = strafe_uses_iohid_payload() ? 0.6 : 0,
          accessibilityGranted: @escaping () -> Bool = { Permissions.isAccessibilityGranted },
          releaseSpeed: @escaping () -> ReleaseSpeed? = { nil },
+         flickSensitivity: @escaping () -> Int = { FollowFinger.defaultFlickSensitivity },
          neighborExists: @escaping (_ right: Bool) -> Bool = FollowFinger.liveNeighborExists,
          makeTap: @escaping (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any SwipeEventTap)? = SystemSwipeEventTap.make) {
         self.engine = engine
@@ -66,6 +68,7 @@ final class SwipeInterceptor: @unchecked Sendable {
         self.overlayGrace = overlayGrace
         self.accessibilityGranted = accessibilityGranted
         self.releaseSpeed = releaseSpeed
+        self.flickSensitivity = flickSensitivity
         self.neighborExists = neighborExists
         self.makeTap = makeTap
     }
@@ -247,7 +250,7 @@ final class SwipeInterceptor: @unchecked Sendable {
             resetGesture()
             if shouldUseNativeSwitch() { return passthrough }
             if let speed = releaseSpeed() {
-                followed = FollowedSwipe(speed: speed)
+                followed = FollowedSwipe(speed: speed, sensitivity: flickSensitivity())
                 return passthrough
             }
             swipeTracking = true
@@ -323,12 +326,12 @@ final class SwipeInterceptor: @unchecked Sendable {
         let velocity = strafe_event_swipe_velocity_x(event)
         switch phase {
         case strafe_gesture_phase_changed():
-            followed?.track(progress: progress, velocity: velocity)
+            followed?.track(progress: progress, velocity: velocity, timestamp: event.timestamp)
             return passthrough
         case strafe_gesture_phase_ended():
             defer { followed = nil }
             guard let release = followed?.releaseVelocity(progress: progress, velocity: velocity,
-                                                          neighborExists: neighborExists),
+                                                          timestamp: event.timestamp, neighborExists: neighborExists),
                   let replacement = strafe_copy_with_release_velocity(event, release)
             else { return passthrough }
             // The event system releases a replacement event, so hand it over at +1.

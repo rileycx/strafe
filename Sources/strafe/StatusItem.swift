@@ -65,6 +65,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         toggleItem.target = self
         accessibilityItem.isEnabled = false
 
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(reloadMotion(_:)), name: Preferences.motionChanged,
+            object: Preferences.domain, suspensionBehavior: .deliverImmediately
+        )
         engine?.setTransitionSpeed(TransitionSpeed.stored)
 
         menu.addItem(toggleItem)
@@ -112,6 +116,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(quit)
 
         statusItem.menu = menu
+        refresh()
+    }
+
+    @objc private func reloadMotion(_ notification: Notification) {
+        Preferences.store.synchronize()
+        engine?.setTransitionSpeed(TransitionSpeed.stored)
+        settings?.refreshMotion()
         refresh()
     }
 

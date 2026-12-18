@@ -88,6 +88,32 @@ final class FollowFingerTests: XCTestCase {
         XCTAssertEqual(engine.attempts, 1)
     }
 
+    func testFlickSensitivityDoesNotMoveTheHalfwayPoint() {
+        for sensitivity in [50, 100, 300] {
+            XCTAssertEqual(FollowFinger.settleDirection(progress: 0.5, velocity: 0, sensitivity: sensitivity), 1)
+            XCTAssertEqual(FollowFinger.settleDirection(progress: -0.49, velocity: 0, sensitivity: sensitivity), 1)
+        }
+        XCTAssertEqual(FollowFinger.settleDirection(progress: 0.2, velocity: 0.4, sensitivity: 100), -1)
+        XCTAssertEqual(FollowFinger.settleDirection(progress: 0.2, velocity: 0.4, sensitivity: 200), 1)
+        XCTAssertEqual(FollowFinger.clampedSensitivity(Int.min), 50)
+        XCTAssertEqual(FollowFinger.clampedSensitivity(Int.max), 300)
+        XCTAssertNil(FollowFinger.settleDirection(progress: .nan, velocity: 1))
+        XCTAssertNil(FollowFinger.settleDirection(progress: 0.7, velocity: .infinity))
+    }
+
+    func testHoldAndReversalDoNotReuseStaleFlickVelocity() {
+        var swipe = FollowedSwipe(speed: .quick, sensitivity: 300)
+        swipe.track(progress: 0.4, velocity: 5, timestamp: 10)
+        XCTAssertEqual(swipe.releaseVelocity(progress: 0, velocity: 0, timestamp: 200_000_000,
+                                             neighborExists: { _ in true }), -40)
+        swipe.track(progress: 0.2, velocity: 5, timestamp: 210_000_000)
+        XCTAssertEqual(swipe.releaseVelocity(progress: 0, velocity: 5, timestamp: 211_000_000,
+                                             neighborExists: { _ in true }), -40)
+        swipe.track(progress: 0, velocity: 0, timestamp: 215_000_000)
+        XCTAssertNil(swipe.releaseVelocity(progress: 0, velocity: 0, timestamp: 216_000_000,
+                                           neighborExists: { _ in true }))
+    }
+
     func testReleaseSpeedPresets() {
         let velocities = ReleaseSpeed.allCases.map(\.velocity)
         XCTAssertEqual(velocities, velocities.sorted())

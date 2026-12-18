@@ -27,6 +27,10 @@ if args.isEmpty || args == ["settings"] {
 // MARK: - CLI mode
 
 func runCLI(_ args: [String], engine: GestureSwitchEngine) -> Int32 {
+    if args.count > 2 {
+        FileHandle.standardError.write(Data("Too many arguments. Run strafe help for usage.\n".utf8))
+        return 2
+    }
     let argument = args.dropFirst().first
     switch args.first {
     case "switch":
@@ -69,8 +73,7 @@ func runCLI(_ args: [String], engine: GestureSwitchEngine) -> Int32 {
         return 0
 
     case "speed":
-        // Same setting the menu-bar "Transition speed" submenu writes; a running
-        // menu-bar app won't notice until relaunch.
+        // The running app reloads the same preset the menu and Settings use.
         return showOrSetPreset(TransitionSpeed.self, label: "transition speed", argument: argument)
 
     case "hotkeys":
@@ -180,7 +183,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Prompt for accessibility up front so the tap can be created.
         Permissions.checkAccessibility(prompt: true)
 
-        interceptor = SwipeInterceptor(engine: engine, releaseSpeed: { FollowFinger.activeReleaseSpeed })
+        interceptor = SwipeInterceptor(engine: engine, releaseSpeed: { FollowFinger.activeReleaseSpeed },
+                                       flickSensitivity: { FollowFinger.flickSensitivity })
 
         hotkeys = HotkeyManager(engine: engine)
         hotkeys.start()

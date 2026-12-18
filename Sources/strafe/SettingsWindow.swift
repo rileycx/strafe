@@ -39,6 +39,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let swipeStatus = NSTextField(wrappingLabelWithString: "")
     private let followFinger = NSButton(checkboxWithTitle: "Follow finger while swiping", target: nil, action: nil)
     private let release = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let flickSensitivity = NSSlider(value: Double(FollowFinger.defaultFlickSensitivity),
+        minValue: Double(FollowFinger.flickSensitivityRange.lowerBound),
+        maxValue: Double(FollowFinger.flickSensitivityRange.upperBound), target: nil, action: nil)
+    private let flickValue = NSTextField(labelWithString: "")
     private var statusTimer: Timer?
 
     init(hotkeys: HotkeyManager, engine: GestureSwitchEngine?, interceptor: SwipeInterceptor) {
@@ -75,7 +79,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
+        stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -153,7 +157,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         followFinger.target = self
         followFinger.action = #selector(toggleFollow)
         stack.addArrangedSubview(followFinger)
-        let followHelp = NSTextField(wrappingLabelWithString: "Preserves the native gesture animation.")
+        let followHelp = NSTextField(wrappingLabelWithString: "Flick or drag halfway to switch. A higher sensitivity makes lighter flicks count.")
         followHelp.font = .systemFont(ofSize: 12)
         followHelp.textColor = .secondaryLabelColor
         stack.addArrangedSubview(followHelp)
@@ -163,6 +167,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         release.action = #selector(changeRelease)
         release.setAccessibilityLabel("Release speed for follow-finger swipes")
         stack.addArrangedSubview(NSStackView(views: [NSTextField(labelWithString: "Release speed"), release]))
+        let flickLabel = NSTextField(labelWithString: "Flick sensitivity")
+        flickSensitivity.target = self
+        flickSensitivity.action = #selector(changeFlickSensitivity)
+        flickSensitivity.setAccessibilityLabel(flickLabel.stringValue)
+        flickValue.alignment = .right
+        flickValue.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        let flickRow = NSStackView(views: [flickLabel, flickSensitivity, flickValue])
+        flickRow.spacing = 8
+        stack.addArrangedSubview(flickRow)
+        flickRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         swipeStatus.font = .systemFont(ofSize: 12)
         swipeStatus.textColor = .secondaryLabelColor
         stack.addArrangedSubview(swipeStatus)
@@ -179,11 +193,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             recorder.title = recorder.recording ? "Type shortcut… (Esc cancels)" : (action.storedShortcut?.displayName ?? "Record Shortcut…")
         }
         if let error = hotkeys.registrationError { message.stringValue = error }
+        refreshMotion()
+        refreshSwipeStatus()
+    }
+
+    func refreshMotion() {
         speed.selectItem(at: (engine?.transitionSpeed ?? TransitionSpeed.stored).rawValue)
         followFinger.state = FollowFinger.enabled ? .on : .off
         release.selectItem(at: ReleaseSpeed.stored.rawValue)
         release.isEnabled = FollowFinger.enabled
-        refreshSwipeStatus()
+        flickSensitivity.isEnabled = FollowFinger.enabled
+        flickSensitivity.integerValue = FollowFinger.flickSensitivity
+        flickValue.stringValue = "\(flickSensitivity.integerValue)%"
     }
 
     private func refreshSwipeStatus() {
@@ -246,6 +267,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     @objc private func toggleFollow() {
         FollowFinger.persist(enabled: followFinger.state == .on)
         refresh()
+    }
+
+    @objc private func changeFlickSensitivity() {
+        FollowFinger.flickSensitivity = flickSensitivity.integerValue
+        flickValue.stringValue = "\(FollowFinger.flickSensitivity)%"
     }
 
     @objc private func changeRelease() {

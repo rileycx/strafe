@@ -12,11 +12,27 @@ import Foundation
 /// follows a native swipe is mostly that settle animation.
 enum FollowFinger {
     static let enabledKey = "followFinger"
+    private static let flickSensitivityKey = "flickSensitivity"
+    static let flickSensitivityRange = 50...300
+    static let defaultFlickSensitivity = 100
+
+    static func clampedSensitivity(_ percent: Int) -> Int {
+        min(max(percent, flickSensitivityRange.lowerBound), flickSensitivityRange.upperBound)
+    }
+
+    static var flickSensitivity: Int {
+        get {
+            clampedSensitivity(Preferences.store.object(forKey: flickSensitivityKey) as? Int
+                               ?? defaultFlickSensitivity)
+        }
+        set { Preferences.store.set(clampedSensitivity(newValue), forKey: flickSensitivityKey) }
+    }
 
     static var enabled: Bool { Preferences.store.bool(forKey: enabledKey) }
 
     static func persist(enabled: Bool) {
         Preferences.store.set(enabled, forKey: enabledKey)
+        Preferences.notifyMotionChange()
     }
 
     /// The release speed for the next swipe, or nil when the mode is off.
@@ -29,9 +45,11 @@ enum FollowFinger {
     /// A release at |velocity| ≥ 0.5 is a flick (real flicks measure about 2–8,
     /// a held finger 0–0.3) and settles the way it was moving. A slower release
     /// switches past halfway and otherwise snaps back.
-    static func settleDirection(progress: Double, velocity: Double) -> Double? {
+    static func settleDirection(progress: Double, velocity: Double,
+                                sensitivity: Int = defaultFlickSensitivity) -> Double? {
         guard progress.isFinite, velocity.isFinite, progress != 0 else { return nil }
-        if abs(velocity) >= 0.5 { return velocity > 0 ? 1 : -1 }
+        let threshold = 0.5 * Double(defaultFlickSensitivity) / Double(clampedSensitivity(sensitivity))
+        if abs(velocity) >= threshold { return velocity > 0 ? 1 : -1 }
         let towardProgress: Double = progress > 0 ? 1 : -1
         return abs(progress) >= 0.5 ? towardProgress : -towardProgress
     }
@@ -49,25 +67,44 @@ enum FollowFinger {
 /// One real swipe in follow-finger mode, from `began` to its release.
 struct FollowedSwipe {
     let speed: ReleaseSpeed
+    private let sensitivity: Int
     private var lastProgress = 0.0
     private var lastVelocity = 0.0
+    private var motionAt: CGEventTimestamp?
+    private var delta = 0.0
 
-    init(speed: ReleaseSpeed) { self.speed = speed }
+    init(speed: ReleaseSpeed, sensitivity: Int = FollowFinger.defaultFlickSensitivity) {
+        self.speed = speed
+        self.sensitivity = sensitivity
+    }
 
-    /// Record a `changed` event, for a release that reports no motion itself.
-    mutating func track(progress: Double, velocity: Double) {
-        if progress != 0 { lastProgress = progress }
+    /// Capture only the latest motion. Returning to zero cancels an earlier drag.
+    mutating func track(progress: Double, velocity: Double, timestamp: CGEventTimestamp = 0) {
+        guard progress.isFinite, velocity.isFinite else { return }
+        if progress != lastProgress {
+            motionAt = timestamp
+            delta = progress - lastProgress
+            lastProgress = progress
+        }
         lastVelocity = velocity
     }
 
     /// The velocity to write into the `ended` event, or nil to leave it alone:
     /// when the gesture never moved, or when it would settle on a Space that
     /// does not exist (macOS then runs its own rubber-band).
-    func releaseVelocity(progress: Double, velocity: Double,
+    func releaseVelocity(progress: Double, velocity: Double, timestamp: CGEventTimestamp = 0,
                          neighborExists: (_ right: Bool) -> Bool) -> Double? {
+        guard progress.isFinite, velocity.isFinite else { return nil }
         let progress = progress != 0 ? progress : lastProgress
-        let velocity = velocity != 0 ? velocity : lastVelocity
-        guard let direction = FollowFinger.settleDirection(progress: progress, velocity: velocity)
+        var velocity = velocity != 0 ? velocity : lastVelocity
+        // An old velocity sample must not turn a held or reversing drag into a flick (#19).
+        if let motionAt, timestamp < motionAt || timestamp - motionAt > 120_000_000 {
+            velocity = 0
+        } else if delta * progress < 0 && velocity * progress > 0 {
+            velocity = 0
+        }
+        guard let direction = FollowFinger.settleDirection(progress: progress, velocity: velocity,
+                                                          sensitivity: sensitivity)
         else { return nil }
         let switching = (direction > 0) == (progress > 0)
         if switching, !neighborExists(direction > 0) { return nil }

@@ -21,6 +21,15 @@ enum Preferences {
     /// The app's bundle identifier, matching `BUNDLE_ID` in Scripts/bundle.sh.
     /// Changing one without the other silently orphans every stored setting.
     static let domain = "com.rileycx.strafe"
+    static let motionChanged = Notification.Name("com.rileycx.strafe.motionChanged")
+
+    /// A running app reloads its own suite. Notifications never carry values.
+    static func notifyMotionChange() {
+        store.synchronize()
+        DistributedNotificationCenter.default().postNotificationName(
+            motionChanged, object: domain, userInfo: nil, deliverImmediately: true
+        )
+    }
 
     /// `nonisolated(unsafe)` because `UserDefaults` is not `Sendable` but *is*
     /// documented thread-safe — the same reason `UserDefaults.standard` itself
@@ -64,5 +73,6 @@ extension StoredPreset {
 
     func persist() {
         Preferences.store.set(rawValue, forKey: Self.storageKey)
+        Preferences.notifyMotionChange()
     }
 }
