@@ -295,6 +295,9 @@ final class SwipeInterceptor: @unchecked Sendable {
             if didPost && strafe_uses_iohid_payload() {
                 // The Dock still needs the real terminal event to close its
                 // native gesture state. Remove motion so it cannot switch twice.
+                if let terminal = strafe_copy_without_swipe_motion(event) {
+                    return Unmanaged.passRetained(terminal)
+                }
                 strafe_clear_swipe_motion(event)
                 return passthrough
             }

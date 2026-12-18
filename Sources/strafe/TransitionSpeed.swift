@@ -73,10 +73,8 @@ enum TransitionSpeed: Int, StoredPreset {
         }
     }
 
-    /// Ramp shape constants, held fixed across the presets so duration is the
-    /// only variable. These are the values `bench` validated as producing the
-    /// OS's standard slide; peak progress well under 1.0 is enough because the
-    /// end velocity is what commits the switch.
+    /// Both animated presets use eight updates. The measured peak and velocity
+    /// below are for the pre-27 and unknown-topology fallback in TransitionRamp.
     static let rampSteps = 8
     static let rampPeakProgress: Double = 0.35
     /// Moderate end velocity (order 100–400). Large enough for the WindowServer

@@ -101,7 +101,7 @@ nothing: every event of the real swipe passes through, and only its terminal
 (`strafe_copy_with_release_velocity`, `Sources/CStrafe/CStrafe.c`). On
 macOS 27 and later that copy is made by serializing the real event in memory,
 locating its existing IOHID payload (field 4205), and rewriting the velocity in
-it (`strafe_create_event_with_payload_velocity`,
+it (`strafe_create_event_with_payload_motion`,
 `Sources/CStrafe/IOHIDPayload.c`). The payload is validated, edited, and discarded within that one call; it
 is never stored or transmitted, and nothing else in it is read or changed. To
 choose the direction, strafe uses the same progress and velocity fields listed

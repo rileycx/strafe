@@ -42,6 +42,9 @@ bool strafe_uses_iohid_payload(void);
 bool strafe_posted_sign_reversed(void);
 bool strafe_event_moves_right(double progressOrVelocity);
 void strafe_clear_swipe_motion(CGEventRef event);
+// Clear the corresponding fields in a copied macOS 27 IOHID payload as well.
+// A missing payload returns NULL so the caller can use the field-only path.
+CGEventRef strafe_copy_without_swipe_motion(CGEventRef event) CF_RETURNS_RETAINED;
 
 // --- Follow-finger release (SPEC §2.6) ------------------------------------
 // Copy a REAL dock-swipe `ended` event with its release velocity replaced

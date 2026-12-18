@@ -156,7 +156,7 @@ static void check_payload(int phase, double progress, double velocity,
     assert(CGEventGetType(augmented) == 30);
     assert(CGEventGetIntegerValueField(augmented, 132) == phase);
     uint8_t payload[96];
-    bool hasVelocity = velocity != 0 || phase == 4;
+    bool hasVelocity = velocity != 0 || phase == 4 || phase == 8;
     assert(find_payload(augmented, payload, sizeof(payload)) == (hasVelocity ? 96 : 68));
     assert(read32(payload + 24) == (hasVelocity ? 2 : 1));
     assert(read32(payload + 28) == 40);
@@ -191,6 +191,20 @@ static void check_release_patch(bool natural) {
     assert(CGEventGetDoubleValueField(patched, 129) == 130);
     assert(CGEventGetDoubleValueField(ended, 129) == 3);
     CFRelease(patched);
+
+    // The synthetic switch has already committed. Forwarding the original
+    // payload velocity would let the real release override the chosen speed.
+    CGEventRef cleared = strafe_copy_without_swipe_motion(ended);
+    assert(cleared && find_payload(cleared, after, sizeof(after)) == 96);
+    assert(strafe_event_swipe_progress(cleared) == 0);
+    assert(strafe_event_swipe_velocity_x(cleared) == 0);
+    assert(strafe_event_gesture_phase(cleared) == 4);
+    assert(read32(after + 64) == 0 && read32(after + 84) == 0 && read32(after + 88) == 0);
+    memset(before + 64, 0, 4);
+    memset(before + 84, 0, 8);
+    assert(memcmp(before, after, 96) == 0);
+    assert(strafe_event_swipe_velocity_x(ended) == 3);
+    CFRelease(cleared);
     CFRelease(ended);
 
     CGEventRef bare = real_like_event(2, -0.3, 0);
@@ -211,6 +225,7 @@ static void check_release_patch(bool natural) {
     assert(patched && find_payload(patched, after, sizeof(after)) == 0);
     assert(CGEventGetDoubleValueField(patched, 129) == 130);
     CFRelease(patched);
+    assert(strafe_copy_without_swipe_motion(plain) == NULL);
     CFRelease(plain);
     assert(strafe_copy_with_release_velocity(NULL, 130) == NULL);
 }
@@ -227,7 +242,7 @@ static void check_malformed_release(void) {
     for (size_t i = 0; i < sizeof(bytes); i++) {
         CFDataSetLength(data, 0);
         CFDataAppendBytes(data, bytes, (CFIndex)i);
-        assert(!strafe_update_payload_velocity(data, 20));
+        assert(!strafe_update_payload_motion(data, 20, false));
         assert(CFDataGetLength(data) == (CFIndex)i);
         assert(!i || memcmp(CFDataGetBytePtr(data), bytes, i) == 0);
     }
@@ -241,15 +256,15 @@ static void check_malformed_release(void) {
         bytes[offset] = mutations[i].value;
         CFDataSetLength(data, 0);
         CFDataAppendBytes(data, bytes, sizeof(bytes));
-        assert(!strafe_update_payload_velocity(data, 20));
+        assert(!strafe_update_payload_motion(data, 20, false));
         assert(CFDataGetLength(data) == sizeof(bytes));
         assert(memcmp(CFDataGetBytePtr(data), bytes, sizeof(bytes)) == 0);
         bytes[offset] = saved;
     }
     CFDataSetLength(data, 0);
     CFDataAppendBytes(data, bytes, sizeof(bytes));
-    assert(!strafe_update_payload_velocity(data, NAN));
-    assert(strafe_update_payload_velocity(data, 20));
+    assert(!strafe_update_payload_motion(data, NAN, false));
+    assert(strafe_update_payload_motion(data, 20, false));
     assert(read32(CFDataGetBytePtr(data) + 8 + 84) == 20 * 65536);
     CFRelease(data);
 }
@@ -262,6 +277,7 @@ int main(void) {
     check_payload(1, -1e-4, 0, -6, 0);
     check_payload(4, 1e-4, 2000, 6, 2000 * 65536);
     check_payload(4, 0, 0, 0, 0);
+    check_payload(8, 0, 0, 0, 0);
     check_payload(2, FLT_TRUE_MIN, 0, 1, 0);
     check_payload(2, -FLT_TRUE_MIN, 0, -1, 0);
     check_payload(4, INFINITY, 1e30, 0, INT32_MAX);

@@ -7,11 +7,10 @@
 CGEventRef strafe_create_augmented_event(CGEventRef event);
 
 // Edit a serialized event in memory. Unknown or malformed layouts are left intact.
-bool strafe_update_payload_velocity(CFMutableDataRef data, double velocity);
+bool strafe_update_payload_motion(CFMutableDataRef data, double velocity, bool clear);
 
-// Returns a new copy of a real dock-swipe event whose embedded IOHID payload
-// (field 4205) carries `velocity` as its x velocity, in the payload's own
-// orientation. NULL if the event has no such payload (before macOS 27) or on
-// failure. The input is borrowed; the caller owns the returned event.
-CGEventRef strafe_create_event_with_payload_velocity(CGEventRef event, double velocity);
+// Copy a real dock swipe with an updated field-4205 payload. Either set its
+// horizontal velocity in the payload's orientation or clear all slide motion.
+// Returns NULL for a missing or unrecognized payload. Caller owns the result.
+CGEventRef strafe_create_event_with_payload_motion(CGEventRef event, double velocity, bool clear);
 #endif

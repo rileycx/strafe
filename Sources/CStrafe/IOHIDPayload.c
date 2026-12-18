@@ -84,7 +84,7 @@ static uint8_t *generate_iohid_payload(CGEventRef event, size_t *out_length) {
     double vel_y = CGEventGetDoubleValueField(event, (CGEventField)130);
     int64_t swipe_mask = CGEventGetIntegerValueField(event, kCGEventGestureSwipeMask);
 
-    bool include_velocity = (vel_x != 0.0 || vel_y != 0.0 || phase == 4);
+    bool include_velocity = (vel_x != 0.0 || vel_y != 0.0 || phase == 4 || phase == 8);
     uint32_t event_count = include_velocity ? 2 : 1;
     size_t payload_length = sizeof(IOHIDSystemQueueElementHeader)
                           + sizeof(IOHIDFluidTouchGestureData);
@@ -193,6 +193,7 @@ typedef struct {
     size_t payload;      // first payload byte, just past the 4-byte record header
     size_t size;         // payload size, as stored in the record header
     size_t events_end;   // just past the payload's last event
+    size_t gesture;      // the fluid gesture whose progress drives the slide
     bool has_velocity;
     size_t velocity;     // the velocity child event, when has_velocity
 } PayloadRecord;
@@ -215,6 +216,7 @@ static bool parse_payload(const uint8_t *bytes, PayloadRecord *record) {
         if (eventSize < sizeof(IOHIDEventBase) || pos + eventSize > size) return false;
         if (type == kIOHIDEventTypeFluidTouchGesture) {
             if (fluid || eventSize < sizeof(IOHIDFluidTouchGestureData)) return false;
+            record->gesture = record->payload + pos;
             fluid = true;
         }
         if (type == kIOHIDEventTypeVelocity) {
@@ -266,14 +268,24 @@ static bool set_payload_velocity(CFMutableDataRef data, const PayloadRecord *rec
     return true;
 }
 
-bool strafe_update_payload_velocity(CFMutableDataRef data, double velocity) {
+bool strafe_update_payload_motion(CFMutableDataRef data, double velocity, bool clear) {
     if (!data || !isfinite(velocity)) return false;
     PayloadRecord record;
-    return find_payload_record(CFDataGetBytePtr(data), (size_t)CFDataGetLength(data), &record)
-        && set_payload_velocity(data, &record, velocity);
+    if (!find_payload_record(CFDataGetBytePtr(data), (size_t)CFDataGetLength(data), &record)) return false;
+    if (!clear) return set_payload_velocity(data, &record, velocity);
+
+    // A real terminal event can outlive the synthetic switch. The Dock reads
+    // this record on macOS 27 even when fields 124, 129 and 130 are zero.
+    uint8_t *bytes = CFDataGetMutableBytePtr(data);
+    write_u32(bytes + record.gesture + offsetof(IOHIDFluidTouchGestureData, swipe_progress), 0);
+    if (record.has_velocity) {
+        write_u32(bytes + record.velocity + offsetof(IOHIDVelocityEventData, velocity_x), 0);
+        write_u32(bytes + record.velocity + offsetof(IOHIDVelocityEventData, velocity_y), 0);
+    }
+    return true;
 }
 
-CGEventRef strafe_create_event_with_payload_velocity(CGEventRef event, double velocity) {
+CGEventRef strafe_create_event_with_payload_motion(CGEventRef event, double velocity, bool clear) {
     if (!event) return NULL;
     CFDataRef data = CGEventCreateData(kCFAllocatorDefault, event);
     if (!data) return NULL;
@@ -282,7 +294,7 @@ CGEventRef strafe_create_event_with_payload_velocity(CGEventRef event, double ve
     if (!patched) return NULL;
 
     CGEventRef result = NULL;
-    if (strafe_update_payload_velocity(patched, velocity)) {
+    if (strafe_update_payload_motion(patched, velocity, clear)) {
         result = CGEventCreateFromData(kCFAllocatorDefault, patched);
     }
     CFRelease(patched);
