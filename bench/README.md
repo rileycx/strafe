@@ -42,7 +42,7 @@ scripts for a before/after README video, with **zero personal data** on screen.
 
 ```
 bench/
-  Package.swift          standalone executable `bench`, depends on `.package(path: "..")`
+  Package.swift          standalone executable `bench`, uses the local CStrafe library
   Sources/bench/         Swift sources (see below)
   bundle-bench.sh        assemble ad-hoc-signed bench.app (LSUIElement) for a stable TCC grant
   record.sh              region screen capture below the menu bar
