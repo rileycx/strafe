@@ -16,6 +16,9 @@ import CStrafe
 final class SwipeInterceptor: @unchecked Sendable {
     private let engine: SwitchEngine
     private let isExposeActive: () -> Bool
+    private let now: () -> TimeInterval
+    private let overlayGrace: TimeInterval
+    private var nativeUntil: TimeInterval = 0
     private var eventTap: (any SwipeEventTap)?
     private let accessibilityGranted: () -> Bool
     private let makeTap: (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any SwipeEventTap)?
@@ -34,7 +37,9 @@ final class SwipeInterceptor: @unchecked Sendable {
 
     /// Whether interception is active. When false the callback passes every
     /// event through untouched (SPEC §2.2: "only acts when swipeOverrideEnabled").
-    var overrideEnabled: Bool = true
+    var overrideEnabled: Bool = true {
+        didSet { if !overrideEnabled { resetGesture() } }
+    }
 
     // MARK: - State machine (SPEC §2.3). Main-run-loop confined.
     private var swipeTracking = false
@@ -43,10 +48,14 @@ final class SwipeInterceptor: @unchecked Sendable {
 
     init(engine: SwitchEngine,
          isExposeActive: @escaping () -> Bool = { strafe_is_expose_active() },
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         overlayGrace: TimeInterval = strafe_uses_iohid_payload() ? 0.6 : 0,
          accessibilityGranted: @escaping () -> Bool = { Permissions.isAccessibilityGranted },
          makeTap: @escaping (CGEventTapCallBack, UnsafeMutableRawPointer) -> (any SwipeEventTap)? = SystemSwipeEventTap.make) {
         self.engine = engine
         self.isExposeActive = isExposeActive
+        self.now = now
+        self.overlayGrace = overlayGrace
         self.accessibilityGranted = accessibilityGranted
         self.makeTap = makeTap
     }
@@ -145,6 +154,17 @@ final class SwipeInterceptor: @unchecked Sendable {
         swipePosted = false
     }
 
+    /// The Dock can ignore replacement swipes for about 600 ms after the
+    /// overlay windows disappear on macOS 27 (#21). Only a positive observation
+    /// extends the deadline. Never queue a delayed switch or poll the desktop.
+    func shouldUseNativeSwitch() -> Bool {
+        if isExposeActive() {
+            if overlayGrace > 0 { nativeUntil = now() + overlayGrace }
+            return true
+        }
+        return nativeUntil > 0 && now() < nativeUntil
+    }
+
     // MARK: - Callback (runs on the main run loop)
 
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -196,21 +216,26 @@ final class SwipeInterceptor: @unchecked Sendable {
         // From here: a real (pid 0) dock-control event.
         // SPEC §2.2 step 4: require a horizontal dock swipe; anything else
         // (vertical / App Exposé) passes through untouched.
-        guard strafe_event_hid_type(event) == strafe_iohid_event_dock_swipe(),
-              strafe_event_swipe_motion(event) == strafe_gesture_motion_horizontal()
-        else {
+        guard strafe_event_hid_type(event) == strafe_iohid_event_dock_swipe() else {
             return passthrough
         }
 
         // SPEC §2.3 state machine, driven by the gesture phase (field 132).
         let phase = strafe_event_gesture_phase(event)
+        guard strafe_event_swipe_motion(event) == strafe_gesture_motion_horizontal() else {
+            // A vertical swipe can dismiss Mission Control. Observe the overlay
+            // at its boundaries only. Never take over the vertical gesture.
+            if overlayGrace > 0 && (phase == strafe_gesture_phase_began() || phase == strafe_gesture_phase_ended()) {
+                _ = shouldUseNativeSwitch()
+            }
+            return passthrough
+        }
 
         if phase == strafe_gesture_phase_began() {
-            // Let real gestures through while an overlay (Exposé) is up (SPEC §2.5).
-            if isExposeActive() { return passthrough }
+            // A previous gesture might never have delivered its terminal event.
+            resetGesture()
+            if shouldUseNativeSwitch() { return passthrough }
             swipeTracking = true
-            swipeFired = false
-            swipePosted = false
             return nil  // SUPPRESS the real 'began'
 
         } else if phase == strafe_gesture_phase_changed() {
@@ -258,9 +283,9 @@ final class SwipeInterceptor: @unchecked Sendable {
             return nil  // SUPPRESS
 
         } else if phase == strafe_gesture_phase_cancelled() {
-            swipeTracking = false
-            swipeFired = false
-            swipePosted = false
+            // A swipe we passed to the Dock also needs its native cancellation.
+            guard swipeTracking else { return passthrough }
+            resetGesture()
             return nil
 
         } else {
